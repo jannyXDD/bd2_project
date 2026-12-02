@@ -1,0 +1,17 @@
+# Ficheiros temporários do Visual Studio e SSMS
+.vs/
+*.vsidx
+*.suo
+*.user
+
+# Ficheiros físicos do SQL Server
+*.mdf
+*.ndf
+*.ldf
+
+# Backups da base de dados
+*.bak
+*.trn
+
+# Ficheiros temporários
+*.tmp
