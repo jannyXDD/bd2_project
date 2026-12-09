@@ -169,7 +169,7 @@ BEGIN
                                  ' esta em estado ', v.EstadoComercial, '.')
     FROM inserted i
     JOIN dbo.Veiculo v ON v.idVeiculo = i.idVeiculo
-    WHERE i.EstadoTestDrive = 'Agendado'
+    WHERE i.EstadoTestDrive IN ('Pendente', 'Confirmado')
       AND NOT EXISTS (SELECT 1 FROM deleted d WHERE d.idTestDrive = i.idTestDrive)
       AND v.EstadoComercial IN ('Vendido', 'EmTransferencia', 'Indisponivel');
 
@@ -186,8 +186,8 @@ BEGIN
     JOIN dbo.TestDrive t
          ON t.idVeiculo = i.idVeiculo
         AND t.idTestDrive <> i.idTestDrive
-    WHERE i.EstadoTestDrive = 'Agendado'
-      AND t.EstadoTestDrive = 'Agendado'
+    WHERE i.EstadoTestDrive IN ('Pendente', 'Confirmado')
+      AND t.EstadoTestDrive IN ('Pendente', 'Confirmado')
       AND t.DataInicio < i.DataFim
       AND t.DataFim > i.DataInicio;
 
@@ -204,8 +204,8 @@ BEGIN
     JOIN dbo.TestDrive t
          ON t.idColaborador = i.idColaborador
         AND t.idTestDrive <> i.idTestDrive
-    WHERE i.EstadoTestDrive = 'Agendado'
-      AND t.EstadoTestDrive = 'Agendado'
+    WHERE i.EstadoTestDrive IN ('Pendente', 'Confirmado')
+      AND t.EstadoTestDrive IN ('Pendente', 'Confirmado')
       AND t.DataInicio < i.DataFim
       AND t.DataFim > i.DataInicio;
 
@@ -222,7 +222,7 @@ BEGIN
     JOIN dbo.Reserva r
          ON r.idVeiculo = i.idVeiculo
         AND r.idCliente <> i.idCliente
-    WHERE i.EstadoTestDrive = 'Agendado'
+    WHERE i.EstadoTestDrive IN ('Pendente', 'Confirmado')
       AND r.EstadoReserva IN ('Pendente', 'Confirmada')
       AND r.DataInicio < i.DataFim
       AND r.DataFim > i.DataInicio;
@@ -363,7 +363,7 @@ BEGIN
                       WHERE p.idProposta = i.idProposta
                         AND p.idCliente = i.idCliente
                         AND p.idVeiculo = i.idVeiculo
-                        AND p.EstadoProposta IN ('Emitida', 'Aceite')
+                        AND p.EstadoProposta = 'Aceite'
                         AND CAST(i.DataVenda AS DATE) <= p.DataValidade);
 
     IF @Msg IS NOT NULL
@@ -381,7 +381,7 @@ BEGIN
                       FROM dbo.Retoma rt
                       WHERE rt.idRetoma = i.idRetoma
                         AND rt.idCliente = i.idCliente
-                        AND rt.EstadoRetoma IN ('Aceite', 'IncorporadaStock'));
+                        AND rt.EstadoRetoma IN ('Aceite', 'Integrada'));
 
     IF @Msg IS NOT NULL
     BEGIN
@@ -465,9 +465,9 @@ BEGIN
     SELECT TOP (1) @Msg = CONCAT('A retoma ', i.idRetoma, ' nao pode estar ', i.EstadoRetoma,
                                  ' sem uma avaliacao com resultado Aceite.')
     FROM inserted i
-    WHERE i.EstadoRetoma IN ('Aceite', 'IncorporadaStock')
+    WHERE i.EstadoRetoma IN ('Aceite', 'Integrada')
       AND NOT EXISTS (SELECT 1 FROM dbo.AvaliacaoRetoma a
-                      WHERE a.idRetoma = i.idRetoma AND a.Resultado = 'Aceite');
+                      WHERE a.idRetoma = i.idRetoma AND a.Resultado = 'Favoravel');
 
     IF @Msg IS NOT NULL
     BEGIN
@@ -479,8 +479,8 @@ BEGIN
     SELECT TOP (1) @Msg = CONCAT('Retoma ', i.idRetoma, ' incoerente: o estado ', i.EstadoRetoma,
                                  ' nao corresponde ao preenchimento de idVeiculoStock.')
     FROM inserted i
-    WHERE (i.EstadoRetoma = 'IncorporadaStock' AND i.idVeiculoStock IS NULL)
-       OR (i.EstadoRetoma <> 'IncorporadaStock' AND i.idVeiculoStock IS NOT NULL);
+    WHERE (i.EstadoRetoma = 'Integrada' AND i.idVeiculoStock IS NULL)
+       OR (i.EstadoRetoma <> 'Integrada' AND i.idVeiculoStock IS NOT NULL);
 
     IF @Msg IS NOT NULL
     BEGIN

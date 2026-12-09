@@ -62,7 +62,7 @@ WHERE idVeiculo = 1 AND DataInicio >= '2030-01-01';   -- editar idVeiculo
 GO
 
 -- 1.6 Limpeza do cenario 1 e reativacao do trigger
-DELETE FROM dbo.Reserva WHERE idVeiculo = 1 AND DataInicio >= '2030-01-01';  -- editar idVeiculo
+DELETE FROM dbo.Reserva WHERE idVeiculo = 1 AND DataInicio IN ('2030-01-10T09:00:00','2030-01-11T09:00:00');  -- editar idVeiculo
 ENABLE TRIGGER dbo.trg_Reserva_Regras ON dbo.Reserva;
 GO
 
@@ -107,7 +107,7 @@ WHERE resource_database_id = DB_ID() AND request_mode IN ('U', 'X', 'RangeS-U', 
 GO
 
 -- 2.4 Limpeza do cenario 2
-DELETE FROM dbo.Reserva WHERE idVeiculo = 1 AND DataInicio >= '2030-01-01';  -- editar idVeiculo
+DELETE FROM dbo.Reserva WHERE idVeiculo = 1 AND DataInicio IN ('2030-02-10T09:00:00','2030-02-11T09:00:00');  -- editar idVeiculo
 UPDATE dbo.Veiculo SET EstadoComercial = 'Disponivel' WHERE idVeiculo = 1 AND EstadoComercial = 'Reservado';
 GO
 

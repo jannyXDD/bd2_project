@@ -595,3 +595,14 @@ CREATE TABLE AuditoriaVenda
 )
 ON Dados;
 GO
+
+CREATE TABLE TransicaoEstado
+(
+    Entidade VARCHAR(50) NOT NULL,
+    EstadoOrigem VARCHAR(50) NOT NULL,
+    EstadoDestino VARCHAR(50) NOT NULL,
+
+    CONSTRAINT PK_TransicaoEstado
+    PRIMARY KEY (Entidade, EstadoOrigem, EstadoDestino)
+);
+GO

@@ -194,7 +194,7 @@ BEGIN
 
     UPDATE dbo.PropostaComercial
     SET EstadoProposta = 'Expirada'
-    WHERE EstadoProposta = 'Emitida'
+    WHERE EstadoProposta = 'Pendente'
       AND DataValidade < CAST(GETDATE() AS DATE);
 
     SET @n = @@ROWCOUNT;
@@ -262,11 +262,11 @@ BEGIN
              Resultado, Observacoes, idRetoma, idColaborador)
         VALUES
             (@Hoje, @Quilometragem, @EstadoGeral, @EstadoBateria, @ValorAvaliacao,
-             CASE WHEN @Aceite = 1 THEN 'Aceite' ELSE 'Rejeitada' END,
+             CASE WHEN @Aceite = 1 THEN 'Favoravel' ELSE 'Desfavoravel' END,
              @Observacoes, @idRetoma, @idColaborador);
 
         UPDATE dbo.Retoma
-        SET EstadoRetoma = CASE WHEN @Aceite = 1 THEN 'Aceite' ELSE 'Rejeitada' END
+        SET EstadoRetoma = CASE WHEN @Aceite = 1 THEN 'Aceite' ELSE 'Recusada' END
         WHERE idRetoma = @idRetoma;
 
         COMMIT TRANSACTION;
@@ -322,8 +322,11 @@ BEGIN
                @Km = Quilometragem, @EstadoGeral = EstadoGeral,
                @EstadoBateria = EstadoBateria, @ValorAvaliacao = ValorAvaliacao
         FROM dbo.AvaliacaoRetoma
-        WHERE idRetoma = @idRetoma AND Resultado = 'Aceite'
+        WHERE idRetoma = @idRetoma AND Resultado = 'Favoravel'
         ORDER BY DataAvaliacao DESC, idAvaliacao DESC;
+
+        IF @ValorAvaliacao IS NULL
+        THROW 51406, 'Nao existe uma avaliacao favoravel para esta retoma.', 1;
 
         INSERT INTO dbo.Veiculo
             (VIN, Ano, Cor, Preco, Condicao, EstadoComercial, DataEntradaStock, idVersao, idStand)
@@ -340,7 +343,7 @@ BEGIN
              @ValorAvaliacao, @ValorAvaliacao, @EstadoBateria, 'Retoma');
 
         UPDATE dbo.Retoma
-        SET EstadoRetoma = 'IncorporadaStock', idVeiculoStock = @idVeiculo
+        SET EstadoRetoma = 'Integrada', idVeiculoStock = @idVeiculo
         WHERE idRetoma = @idRetoma;
 
         COMMIT TRANSACTION;
@@ -601,7 +604,7 @@ BEGIN
                 THROW 51809, 'Proposta inexistente.', 1;
             IF @PropCliente <> @idCliente OR @PropVeiculo <> @idVeiculo
                 THROW 51810, 'A proposta nao corresponde a este cliente e veiculo.', 1;
-            IF @PropEstado NOT IN ('Emitida', 'Aceite')
+            IF @PropEstado <> 'Aceite'
             BEGIN
                 SET @Msg = CONCAT('A proposta nao esta ativa (estado atual: ', @PropEstado, ').');
                 THROW 51811, @Msg, 1;
@@ -636,7 +639,7 @@ BEGIN
                 THROW 51814, 'Retoma inexistente.', 1;
             IF @RetCliente <> @idCliente
                 THROW 51815, 'A retoma pertence a outro cliente.', 1;
-            IF @RetEstado NOT IN ('Aceite', 'IncorporadaStock')
+            IF @RetEstado NOT IN ('Aceite', 'Integrada')
                 THROW 51816, 'A retoma ainda nao foi aceite.', 1;
             IF EXISTS (SELECT 1 FROM dbo.Venda WHERE idRetoma = @idRetoma)
                 THROW 51817, 'A retoma ja esta associada a outra venda.', 1;
@@ -644,7 +647,7 @@ BEGIN
             IF @idProposta IS NULL
                 SELECT TOP (1) @ValorRetoma = ValorAvaliacao
                 FROM dbo.AvaliacaoRetoma
-                WHERE idRetoma = @idRetoma AND Resultado = 'Aceite'
+                WHERE idRetoma = @idRetoma AND Resultado = 'Favoravel'
                 ORDER BY DataAvaliacao DESC, idAvaliacao DESC;
         END;
 
@@ -690,13 +693,14 @@ BEGIN
         -- 9. Propostas
         IF @idProposta IS NOT NULL
             UPDATE dbo.PropostaComercial
-            SET EstadoProposta = 'Aceite'
-            WHERE idProposta = @idProposta AND EstadoProposta = 'Emitida';
+            SET EstadoProposta = 'Convertida'
+            WHERE idProposta = @idProposta
+              AND EstadoProposta = 'Aceite';
 
         UPDATE dbo.PropostaComercial
-        SET EstadoProposta = 'Cancelada'
+        SET EstadoProposta = 'Recusada'
         WHERE idVeiculo = @idVeiculo
-          AND EstadoProposta = 'Emitida'
+          AND EstadoProposta = 'Pendente'
           AND idProposta <> ISNULL(@idProposta, 0);
 
         -- 10. Pagamento e financiamento
@@ -704,7 +708,7 @@ BEGIN
             INSERT INTO dbo.Pagamento
                 (DataPagamento, Valor, MetodoPagamento, EstadoPagamento, Referencia, idVenda)
             VALUES
-                (@Agora, @ValorPagamento, @MetodoPagamento, 'Pago', NULL, @idVenda);
+                (@Agora, @ValorPagamento, @MetodoPagamento, 'Confirmado', NULL, @idVenda);
 
         IF @ValorFinanciado > 0
             INSERT INTO dbo.Financiamento
@@ -712,7 +716,7 @@ BEGIN
                  DataFinanciamento, EstadoFinanciamento, idVenda)
             VALUES
                 (@EntidadeFinanceira, @ValorFinanciado, @NumeroPrestacoes, @TaxaJuro,
-                 @Hoje, 'Ativo', @idVenda);
+                 @Hoje, 'Aprovado', @idVenda);
 
         COMMIT TRANSACTION;
     END TRY
