@@ -367,7 +367,8 @@ BEGIN
         THROW 50502, @Msg, 1;
     END
 
-    -- V3 nao se vende a um cliente um veiculo com reserva ativa de OUTRO cliente
+    -- V3 nao se vende um veiculo com reserva atual ou futura
+    -- ainda valida de OUTRO cliente
     SELECT TOP (1) @Msg = CONCAT('Venda recusada: o veiculo ', i.idVeiculo,
                                  ' esta reservado por outro cliente (reserva ', r.idReserva, ').')
     FROM inserted i
@@ -375,7 +376,7 @@ BEGIN
          ON r.idVeiculo = i.idVeiculo
         AND r.idCliente <> i.idCliente
     WHERE r.EstadoReserva IN ('Pendente', 'Confirmada')
-      AND i.DataVenda BETWEEN r.DataInicio AND r.DataFim;
+      AND r.DataFim >= i.DataVenda;
 
     IF @Msg IS NOT NULL
     BEGIN
