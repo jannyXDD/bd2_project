@@ -393,6 +393,16 @@ BEGIN
         IF NOT EXISTS (SELECT 1 FROM dbo.Colaborador WHERE idColaborador = @idColaborador)
             THROW 51505, 'Colaborador inexistente.', 1;
 
+        -- Verificar se existem test-drives ativos
+
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.TestDrive
+            WHERE idVeiculo = @idVeiculo
+              AND EstadoTestDrive IN ('Pendente', 'Confirmado')
+        )
+            THROW 51506, 'O veiculo possui test-drives ativos.', 1;
+
         INSERT INTO dbo.Transferencia
             (DataPedido, DataSaida, DataChegada, EstadoTransferencia, Observacoes,
              idVeiculo, idStandOrigem, idStandDestino, idColaborador)
@@ -572,7 +582,7 @@ BEGIN
                    WHERE r.idVeiculo = @idVeiculo
                      AND r.idCliente <> @idCliente
                      AND r.EstadoReserva IN ('Pendente', 'Confirmada')
-                     AND @Agora BETWEEN r.DataInicio AND r.DataFim)
+                     AND r.DataFim >= @Agora)
             THROW 51807, 'O veiculo esta reservado por outro cliente.', 1;
 
         IF @idReserva IS NOT NULL
@@ -689,6 +699,13 @@ BEGIN
         WHERE idVeiculo = @idVeiculo
           AND EstadoReserva IN ('Pendente', 'Confirmada')
           AND idReserva <> ISNULL(@idReserva, 0);
+
+        -- Cancelar os test-drives ativos do veiculo vendido
+
+        UPDATE dbo.TestDrive
+        SET EstadoTestDrive = 'Cancelado'
+        WHERE idVeiculo = @idVeiculo
+          AND EstadoTestDrive IN ('Pendente', 'Confirmado');
 
         -- 9. Propostas
         IF @idProposta IS NOT NULL
@@ -998,6 +1015,90 @@ BEGIN
         UPDATE dbo.PropostaComercial
         SET EstadoProposta = @NovoEstado
         WHERE idProposta = @idProposta;
+
+        COMMIT TRANSACTION;
+
+    END TRY
+    BEGIN CATCH
+
+        IF XACT_STATE() <> 0
+            ROLLBACK TRANSACTION;
+
+        THROW;
+
+    END CATCH
+END
+GO
+
+/* -------------------------------
+    ALTERAR ESTADO DO TEST-DRIVE
+---------------------------------- */
+
+CREATE OR ALTER PROCEDURE dbo.sp_AlterarEstadoTestDrive
+    @idTestDrive INT,
+    @NovoEstado VARCHAR(30)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @idVeiculo INT,
+            @EstadoAtual VARCHAR(30),
+            @EstadoVeiculo VARCHAR(30);
+
+    BEGIN TRY
+
+        IF @NovoEstado IS NULL
+           OR @NovoEstado NOT IN
+              ('Confirmado', 'Cancelado', 'Realizado')
+            THROW 52401, 'Estado de test-drive invalido.', 1;
+
+        SELECT @idVeiculo = idVeiculo
+        FROM dbo.TestDrive
+        WHERE idTestDrive = @idTestDrive;
+
+        IF @idVeiculo IS NULL
+            THROW 52402, 'Test-drive inexistente.', 1;
+
+        BEGIN TRANSACTION;
+
+        -- Bloquear primeiro o veiculo
+
+        SELECT @EstadoVeiculo = EstadoComercial
+        FROM dbo.Veiculo WITH (UPDLOCK, HOLDLOCK)
+        WHERE idVeiculo = @idVeiculo;
+
+        -- Consultar o estado atual do test-drive
+
+        SELECT @EstadoAtual = EstadoTestDrive
+        FROM dbo.TestDrive WITH (UPDLOCK)
+        WHERE idTestDrive = @idTestDrive;
+
+        IF @EstadoAtual IS NULL
+            THROW 52402, 'Test-drive inexistente.', 1;
+
+        -- Validar a transicao de estado
+
+        IF NOT EXISTS (
+            SELECT 1
+            FROM dbo.TransicaoEstado
+            WHERE Entidade = 'TestDrive'
+              AND EstadoOrigem = @EstadoAtual
+              AND EstadoDestino = @NovoEstado
+        )
+            THROW 52403, 'Transicao de estado nao permitida.', 1;
+
+        -- Confirmar a disponibilidade do veiculo
+
+        IF @NovoEstado IN ('Confirmado', 'Realizado')
+           AND @EstadoVeiculo NOT IN ('Disponivel', 'Reservado')
+            THROW 52404, 'O veiculo nao esta disponivel.', 1;
+
+        -- Atualizar o estado
+
+        UPDATE dbo.TestDrive
+        SET EstadoTestDrive = @NovoEstado
+        WHERE idTestDrive = @idTestDrive;
 
         COMMIT TRANSACTION;
 
