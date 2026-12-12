@@ -1,17 +1,18 @@
-/* ============================================================================
-   10_ValidacaoRestricoes.sql
+/* ==========================================
+   12_ValidacaoRestricoes.sql
    Base de dados: GestaoStands
-   Requer: 02 e 03 (restricoes) e dados carregados
 
-   Valida as restricoes das tabelas em quatro passos:
-     1. INVENTARIO       o que existe (PK, FK, UNIQUE, CHECK, DEFAULT por tabela)
-     2. CONFIANCA        nenhuma restricao desativada nem "nao fidedigna"
-     3. DADOS EXISTENTES os dados ja carregados cumprem todas as restricoes
-     4. TESTES NEGATIVOS operacoes invalidas sao mesmo rejeitadas
+   Executar depois de 02, 04, 05 e 03.
 
-   Os testes do passo 4 correm cada um dentro de uma transacao que e sempre
-   desfeita, por isso nao deixam dados na base. Podem correr-se de uma vez.
-   ============================================================================ */
+   Objetivos:
+   1. Identificar as restricoes existentes.
+   2. Verificar se as restricoes estao ativas.
+   3. Validar os dados existentes.
+   4. Testar operacoes invalidas.
+
+   Os testes negativos utilizam transacoes
+   com ROLLBACK para preservar os dados.
+========================================== */
 
 USE GestaoStands;
 GO
@@ -78,100 +79,511 @@ DBCC CHECKCONSTRAINTS WITH ALL_CONSTRAINTS, NO_INFOMSGS;
 GO
 
 
-/* ---------------------------------------------------------------------------
+/* ==========================================
    4. TESTES NEGATIVOS
-   Cada teste tenta uma operacao INVALIDA e espera que seja rejeitada.
-     OK       a base rejeitou a operacao (mostra a mensagem de erro)
-     FALHOU   a operacao foi aceite: falta ou esta mal definida uma restricao
-     SALTADO  nao ha dados para montar o teste (tabela vazia)
-   --------------------------------------------------------------------------- */
-CREATE PROCEDURE #Rejeitado
-    @Descricao NVARCHAR(200),
-    @Sql       NVARCHAR(MAX)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @n INT = -1, @Completo NVARCHAR(MAX) = @Sql + N'; SET @n = @@ROWCOUNT;';
+========================================== */
 
+-- Teste 1: chave primaria repetida
+-- Erro esperado: 2627 - PK_TransicaoEstado
+
+BEGIN TRY
     BEGIN TRANSACTION;
-    BEGIN TRY
-        EXEC sys.sp_executesql @Completo, N'@n INT OUTPUT', @n = @n OUTPUT;
-        IF @n = 0
-            PRINT CONCAT('SALTADO ', @Descricao, ' (sem dados para testar)');
-        ELSE
-            PRINT CONCAT('FALHOU  ', @Descricao, ' (a operacao foi aceite!)');
-    END TRY
-    BEGIN CATCH
-        PRINT CONCAT('OK      ', @Descricao, '  ->  ', LEFT(ERROR_MESSAGE(), 150));
-    END CATCH;
-    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-END
+
+    INSERT INTO dbo.TransicaoEstado
+        (Entidade, EstadoOrigem, EstadoDestino)
+    SELECT TOP (1)
+        Entidade, EstadoOrigem, EstadoDestino
+    FROM dbo.TransicaoEstado;
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Chave primaria repetida aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
 GO
 
-SET NOCOUNT ON;
-PRINT '--- UNIQUE ---';
-EXEC #Rejeitado N'Cliente com NIF repetido',
-     N'INSERT dbo.Cliente (Nome, NIF) SELECT TOP (1) ''TESTE dup'', NIF FROM dbo.Cliente';
-EXEC #Rejeitado N'Marca com nome repetido',
-     N'INSERT dbo.Marca (Nome) SELECT TOP (1) Nome FROM dbo.Marca';
-EXEC #Rejeitado N'Veiculo com VIN repetido',
-     N'INSERT dbo.Veiculo (VIN, Ano, Cor, Preco, Condicao, EstadoComercial, DataEntradaStock, idVersao, idStand)
-       SELECT TOP (1) VIN, Ano, Cor, Preco, Condicao, EstadoComercial, DataEntradaStock, idVersao, idStand FROM dbo.Veiculo';
-EXEC #Rejeitado N'Segunda venda do mesmo veiculo',
-     N'INSERT dbo.Venda (DataVenda, PrecoBase, Desconto, ValorRetoma, PrecoFinal, idCliente, idVeiculo, idColaborador, idStand)
-       SELECT TOP (1) GETDATE(), PrecoBase, Desconto, ValorRetoma, PrecoFinal, idCliente, idVeiculo, idColaborador, idStand FROM dbo.Venda';
+/* ==========================================
+   TESTES UNIQUE
+========================================== */
 
-PRINT '--- NOT NULL ---';
-EXEC #Rejeitado N'Cliente sem nome',
-     N'INSERT dbo.Cliente (Nome, NIF) VALUES (NULL, ''900000099'')';
+-- Teste 2: NIF repetido
+-- Erro esperado: 2627 - UQ_Cliente_NIF
 
-PRINT '--- FOREIGN KEY ---';
-EXEC #Rejeitado N'Colaborador com stand inexistente',
-     N'INSERT dbo.Colaborador (Nome, Funcao, idStand) VALUES (''TESTE'', ''Vendedor'', -1)';
-EXEC #Rejeitado N'Veiculo com versao inexistente',
-     N'INSERT dbo.Veiculo (VIN, Ano, Cor, Preco, Condicao, EstadoComercial, DataEntradaStock, idVersao, idStand)
-       SELECT TOP (1) ''TESTE00000000001'', Ano, Cor, Preco, Condicao, EstadoComercial, DataEntradaStock, -1, idStand FROM dbo.Veiculo';
-EXEC #Rejeitado N'Apagar cliente que tem reservas',
-     N'DELETE FROM dbo.Cliente WHERE idCliente IN (SELECT TOP (1) idCliente FROM dbo.Reserva)';
-EXEC #Rejeitado N'Apagar stand que tem veiculos',
-     N'DELETE FROM dbo.Stand WHERE idStand IN (SELECT TOP (1) idStand FROM dbo.Veiculo)';
+BEGIN TRY
+    BEGIN TRANSACTION;
 
-PRINT '--- CHECK ---';
-EXEC #Rejeitado N'Veiculo com condicao invalida',
-     N'INSERT dbo.Veiculo (VIN, Ano, Cor, Preco, Condicao, EstadoComercial, DataEntradaStock, idVersao, idStand)
-       SELECT TOP (1) ''TESTE00000000002'', Ano, Cor, Preco, ''Seminovo'', EstadoComercial, DataEntradaStock, idVersao, idStand FROM dbo.Veiculo';
-EXEC #Rejeitado N'Veiculo com estado comercial invalido',
-     N'INSERT dbo.Veiculo (VIN, Ano, Cor, Preco, Condicao, EstadoComercial, DataEntradaStock, idVersao, idStand)
-       SELECT TOP (1) ''TESTE00000000003'', Ano, Cor, Preco, Condicao, ''Perdido'', DataEntradaStock, idVersao, idStand FROM dbo.Veiculo';
-EXEC #Rejeitado N'Veiculo com preco negativo',
-     N'INSERT dbo.Veiculo (VIN, Ano, Cor, Preco, Condicao, EstadoComercial, DataEntradaStock, idVersao, idStand)
-       SELECT TOP (1) ''TESTE00000000004'', Ano, Cor, -100, Condicao, EstadoComercial, DataEntradaStock, idVersao, idStand FROM dbo.Veiculo';
-EXEC #Rejeitado N'Reserva com DataFim anterior a DataInicio',
-     N'INSERT dbo.Reserva (DataInicio, DataFim, EstadoReserva, idCliente, idVeiculo, idColaborador, idStand)
-       SELECT TOP (1) ''2031-01-02'', ''2031-01-01'', ''Pendente'',
-              (SELECT TOP (1) idCliente FROM dbo.Cliente), v.idVeiculo, (SELECT TOP (1) idColaborador FROM dbo.Colaborador), v.idStand
-       FROM dbo.Veiculo v';
-EXEC #Rejeitado N'Reserva com estado invalido',
-     N'INSERT dbo.Reserva (DataInicio, DataFim, EstadoReserva, idCliente, idVeiculo, idColaborador, idStand)
-       SELECT TOP (1) ''2031-01-01'', ''2031-01-02'', ''Talvez'',
-              (SELECT TOP (1) idCliente FROM dbo.Cliente), v.idVeiculo, (SELECT TOP (1) idColaborador FROM dbo.Colaborador), v.idStand
-       FROM dbo.Veiculo v';
-EXEC #Rejeitado N'Proposta com PrecoFinal incoerente (1000 - 100 <> 1000)',
-     N'INSERT dbo.PropostaComercial (DataProposta, DataValidade, PrecoBase, Desconto, ValorRetoma, PrecoFinal, EstadoProposta,
-                                     idCliente, idVeiculo, idColaborador, idStand)
-       SELECT TOP (1) CAST(GETDATE() AS DATE), CAST(GETDATE() AS DATE), 1000, 100, 0, 1000, ''Emitida'',
-              (SELECT TOP (1) idCliente FROM dbo.Cliente), v.idVeiculo, (SELECT TOP (1) idColaborador FROM dbo.Colaborador), v.idStand
-       FROM dbo.Veiculo v';
-EXEC #Rejeitado N'Transferencia com origem igual ao destino',
-     N'INSERT dbo.Transferencia (DataPedido, EstadoTransferencia, idVeiculo, idStandOrigem, idStandDestino, idColaborador)
-       SELECT TOP (1) GETDATE(), ''EmTransito'', v.idVeiculo, v.idStand, v.idStand, (SELECT TOP (1) idColaborador FROM dbo.Colaborador)
-       FROM dbo.Veiculo v';
-EXEC #Rejeitado N'Pagamento com valor negativo',
-     N'INSERT dbo.Pagamento (DataPagamento, Valor, MetodoPagamento, EstadoPagamento, idVenda)
-       SELECT TOP (1) GETDATE(), -50, ''Transferencia'', ''Pago'', idVenda FROM dbo.Venda';
+    INSERT INTO dbo.Cliente (Nome, NIF)
+    SELECT TOP (1) 'Cliente Teste', NIF
+    FROM dbo.Cliente;
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - NIF repetido aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
 GO
 
-DROP PROCEDURE #Rejeitado;
+
+-- Teste 3: marca repetida
+-- Erro esperado: 2627 - UQ_Marca_Nome
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    INSERT INTO dbo.Marca (Nome)
+    SELECT TOP (1) Nome
+    FROM dbo.Marca;
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Marca repetida aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 4: VIN repetido
+-- Erro esperado: 2627 - UQ_Veiculo_VIN
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    INSERT INTO dbo.Veiculo
+        (VIN, Ano, Cor, Preco, Condicao,
+         EstadoComercial, DataEntradaStock,
+         idVersao, idStand)
+    SELECT TOP (1)
+        VIN, Ano, Cor, Preco, Condicao,
+        EstadoComercial, DataEntradaStock,
+        idVersao, idStand
+    FROM dbo.Veiculo;
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - VIN repetido aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 5: segunda venda do mesmo veiculo
+-- Erro esperado: 2627 - UQ_Venda_Veiculo
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    INSERT INTO dbo.Venda
+        (DataVenda, PrecoBase, Desconto,
+         ValorRetoma, PrecoFinal, idCliente,
+         idVeiculo, idColaborador, idStand)
+    SELECT TOP (1)
+        GETDATE(), PrecoBase, Desconto,
+        ValorRetoma, PrecoFinal, idCliente,
+        idVeiculo, idColaborador, idStand
+    FROM dbo.Venda;
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Segunda venda aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* ==========================================
+   TESTES NOT NULL
+========================================== */
+
+-- Teste 6: cliente sem nome
+-- Erro esperado: 515 - coluna Nome
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.Cliente
+    SET Nome = NULL;
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Nome NULL aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* ==========================================
+   TESTES FOREIGN KEY
+========================================== */
+
+-- Teste 7: colaborador com stand inexistente
+-- Erro esperado: 547 - FK_Colaborador_Stand
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    INSERT INTO dbo.Colaborador
+        (Nome, Funcao, idStand)
+    VALUES
+        ('Colaborador Teste', 'Vendedor', -1);
+
+    PRINT 'FALHOU - Stand inexistente aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 8: veiculo com versao inexistente
+-- Erro esperado: 547 - FK_Veiculo_Versao
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.Veiculo
+    SET idVersao = -1;
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Versao inexistente aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 9: eliminar cliente referenciado
+-- Erro esperado: 547 - FOREIGN KEY
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    DELETE FROM dbo.Cliente
+    WHERE idCliente = (
+        SELECT TOP (1) idCliente
+        FROM dbo.Reserva
+    );
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Cliente eliminado.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 10: eliminar stand referenciado
+-- Erro esperado: 547 - FOREIGN KEY
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    DELETE FROM dbo.Stand
+    WHERE idStand = (
+        SELECT TOP (1) idStand
+        FROM dbo.Veiculo
+    );
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Stand eliminado.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* ==========================================
+   TESTES CHECK
+========================================== */
+
+-- Teste 11: condicao invalida
+-- Erro esperado: 547 - CK_Veiculo_Condicao
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.Veiculo
+    SET Condicao = 'Seminovo';
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Condicao invalida aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 12: estado comercial invalido
+-- Erro esperado: 547 - CK_Veiculo_EstadoComercial
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.Veiculo
+    SET EstadoComercial = 'Perdido';
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Estado invalido aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 13: preco negativo
+-- Erro esperado: 547 - CK_Veiculo_Preco
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.Veiculo
+    SET Preco = -100;
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Preco negativo aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 14: datas de reserva invalidas
+-- Erro esperado: 547 - CK_Reserva_Datas
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.Reserva
+    SET DataFim = DATEADD(DAY, -1, DataInicio);
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Datas invalidas aceites.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 15: estado de reserva invalido
+-- Erro esperado: 547 - CK_Reserva_Estado
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.Reserva
+    SET EstadoReserva = 'Talvez';
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Estado invalido aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 16: preco final incoerente
+-- Erro esperado: 547 - CK_PropostaComercial_PrecoFinal
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.PropostaComercial
+    SET PrecoFinal = PrecoBase - Desconto - ValorRetoma + 1;
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Preco final incorreto aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 17: transferencia para o mesmo stand
+-- Erro esperado: 547 - CK_Transferencia_Stands
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.Transferencia
+    SET idStandDestino = idStandOrigem;
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Transferencia invalida aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+-- Teste 18: pagamento negativo
+-- Erro esperado: 547 - CK_Pagamento_Valor
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.Pagamento
+    SET Valor = -50;
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO - Sem dados.';
+    ELSE
+        PRINT 'FALHOU - Pagamento negativo aceite.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
 GO
 
 /* ============================================================================
