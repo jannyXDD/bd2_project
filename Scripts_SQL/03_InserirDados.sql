@@ -1,6 +1,5 @@
 /* BD2 - GestaoStands | Dados sinteticos para desenvolvimento e testes
    Executar depois de 01, 02, 04 e 05. Nao executar 06 antes deste script.
-   Substitui o 03 anterior: conserva as transicoes existentes e insere as que faltam.
    Executar uma vez, numa base vazia de dados comerciais, com triggers ativos.
    Nomes, NIF, VIN, contactos, precos e especificacoes das versoes sao ficticios
    ou ilustrativos; nao constituem dados de clientes nem um catalogo oficial.
@@ -38,10 +37,12 @@ IF EXISTS (SELECT 1 FROM dbo.Stand)
 
 IF (SELECT COUNT(*) FROM sys.triggers
     WHERE is_disabled = 0 AND parent_class = 1 AND name IN
-    ('trg_Veiculo_Historico','trg_Veiculo_ValidarTransicao','trg_Reserva_Regras',
-     'trg_TestDrive_Regras','trg_Transferencia_Regras','trg_Venda_Regras',
-     'trg_Venda_Auditoria','trg_Retoma_Regras')) <> 8
-    THROW 51902, 'Os oito triggers do projeto devem estar criados e ativos.', 1;
+    ('trg_Veiculo_Historico','trg_Veiculo_ValidarTransicao',
+     'trg_Reserva_Regras','trg_TestDrive_Regras',
+     'trg_Transferencia_Regras','trg_Venda_Regras',
+     'trg_Venda_Auditoria','trg_Retoma_Regras',
+     'trg_PropostaComercial_ValidarTransicao')) <> 9
+    THROW 51902, 'Os nove triggers do projeto devem estar criados e ativos.', 1;
 
 BEGIN TRY
     BEGIN TRANSACTION;
@@ -69,7 +70,7 @@ BEGIN TRY
     CREATE TABLE #SeedVeiculo (n INT PRIMARY KEY, id INT NOT NULL);
     CREATE TABLE #SeedRetoma (n INT PRIMARY KEY, id INT NOT NULL, valor DECIMAL(12,2) NOT NULL);
 
-    /* 1. TRANSICOES: 19 iniciais + 5 complementares */
+    /* 1. TRANSICOES DE ESTADO */
     INSERT INTO dbo.TransicaoEstado (Entidade, EstadoOrigem, EstadoDestino)
     SELECT x.Entidade, x.EstadoOrigem, x.EstadoDestino
     FROM (VALUES
@@ -96,7 +97,11 @@ BEGIN TRY
         ('Transferencia','EmTransito','Cancelada'),
         ('Retoma','EmAvaliacao','Aceite'),
         ('Retoma','EmAvaliacao','Recusada'),
-        ('Retoma','Aceite','Integrada')
+        ('Retoma','Aceite','Integrada'),
+        ('PropostaComercial','Pendente','Aceite'),
+        ('PropostaComercial','Pendente','Recusada'),
+        ('PropostaComercial','Pendente','Expirada'),
+        ('PropostaComercial','Aceite','Convertida')
     ) x(Entidade, EstadoOrigem, EstadoDestino)
     WHERE NOT EXISTS (SELECT 1 FROM dbo.TransicaoEstado t
                       WHERE t.Entidade = x.Entidade AND t.EstadoOrigem = x.EstadoOrigem
@@ -355,8 +360,15 @@ BEGIN TRY
             CondicoesPagamento,EstadoProposta,idCliente,idVeiculo,idColaborador,idStand,idRetoma)
         VALUES (@DataProposta,@Validade,@Preco,@Desconto,@ValorRetoma,@Final,
             CASE WHEN @i<=10 OR @i BETWEEN 21 AND 25 THEN 'Entrada e financiamento' ELSE 'Pagamento integral' END,
-            'Aceite',@idCliente,@idVeiculo,@idColaborador,@idStand,@idRetoma);
-        SELECT @idProposta=idProposta FROM dbo.PropostaComercial WHERE idVeiculo=@idVeiculo AND idCliente=@idCliente;
+            'Pendente',@idCliente,@idVeiculo,@idColaborador,@idStand,@idRetoma);
+
+        SELECT @idProposta=idProposta
+        FROM dbo.PropostaComercial
+        WHERE idVeiculo=@idVeiculo AND idCliente=@idCliente;
+
+        UPDATE dbo.PropostaComercial
+        SET EstadoProposta = 'Aceite'
+        WHERE idProposta = @idProposta;
 
         SET @ValorFinanciado=CASE WHEN @i<=10 OR @i BETWEEN 21 AND 25 THEN @Final*0.60 ELSE 0 END;
         SET @ValorPagamento=@Final-@ValorFinanciado;
@@ -440,7 +452,15 @@ BEGIN TRY
         INSERT INTO dbo.PropostaComercial (DataProposta,DataValidade,PrecoBase,Desconto,ValorRetoma,PrecoFinal,
             CondicoesPagamento,EstadoProposta,idCliente,idVeiculo,idColaborador,idStand,idRetoma)
         VALUES (@DataProposta,@Validade,@Preco,@Desconto,0,@Preco-@Desconto,'Pagamento integral',
-            CASE WHEN @i>=9 THEN 'Recusada' ELSE 'Pendente' END,@idCliente,@idVeiculo,@idColaborador,@idStand,NULL);
+            'Pendente',@idCliente,@idVeiculo,@idColaborador,@idStand,NULL);
+
+            IF @i >= 9
+            BEGIN
+                UPDATE dbo.PropostaComercial
+                SET EstadoProposta = 'Recusada'
+                WHERE idVeiculo = @idVeiculo
+                  AND idCliente = @idCliente;
+            END;
         SET @i=@i+1;
     END;
     EXEC dbo.sp_ExpirarPropostas;
