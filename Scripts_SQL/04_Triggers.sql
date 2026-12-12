@@ -65,6 +65,20 @@ BEGIN
 END
 GO
 
+-- Definir a ordem de execucao dos triggers de Veiculo
+
+EXEC sp_settriggerorder
+    @triggername = 'dbo.trg_Veiculo_ValidarTransicao',
+    @order = 'First',
+    @stmttype = 'UPDATE';
+GO
+
+EXEC sp_settriggerorder
+    @triggername = 'dbo.trg_Veiculo_Historico',
+    @order = 'Last',
+    @stmttype = 'UPDATE';
+GO
+
 /* ------------------------
     REGRAS DE RESERVA 
 ------------------------- */
@@ -103,7 +117,6 @@ BEGIN
     FROM inserted i
     JOIN dbo.Veiculo v ON v.idVeiculo = i.idVeiculo
     WHERE i.EstadoReserva IN ('Pendente', 'Confirmada')
-      AND NOT EXISTS (SELECT 1 FROM deleted d WHERE d.idReserva = i.idReserva)
       AND v.EstadoComercial NOT IN ('Disponivel', 'Reservado');
 
     IF @Msg IS NOT NULL
@@ -128,6 +141,24 @@ BEGIN
     BEGIN
         IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
         THROW 50203, @Msg, 1;
+    END
+
+    -- R4 nao se reserva um veiculo durante um
+    -- test-drive agendado por outro cliente
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        JOIN dbo.TestDrive t ON t.idVeiculo = i.idVeiculo
+        WHERE i.EstadoReserva IN ('Pendente', 'Confirmada')
+          AND t.EstadoTestDrive IN ('Pendente', 'Confirmado')
+          AND t.idCliente <> i.idCliente
+          AND t.DataInicio < i.DataFim
+          AND t.DataFim > i.DataInicio
+    )
+    BEGIN
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW 50204, 'Existe um test-drive agendado por outro cliente nesse periodo.', 1;
     END
 END
 GO
@@ -164,13 +195,12 @@ BEGIN
         END
     END
 
-    -- T2 novo agendamento so se o veiculo nao estiver Vendido/EmTransferencia/Indisponivel
+    -- T2 um test-drive ativo exige um veiculo Disponivel ou Reservado
     SELECT TOP (1) @Msg = CONCAT('Nao e possivel agendar test-drive: o veiculo ', i.idVeiculo,
                                  ' esta em estado ', v.EstadoComercial, '.')
     FROM inserted i
     JOIN dbo.Veiculo v ON v.idVeiculo = i.idVeiculo
     WHERE i.EstadoTestDrive IN ('Pendente', 'Confirmado')
-      AND NOT EXISTS (SELECT 1 FROM deleted d WHERE d.idTestDrive = i.idTestDrive)
       AND v.EstadoComercial IN ('Vendido', 'EmTransferencia', 'Indisponivel');
 
     IF @Msg IS NOT NULL
@@ -353,7 +383,8 @@ BEGIN
         THROW 50503, @Msg, 1;
     END
 
-    -- V4 a proposta tem de ser do mesmo cliente e veiculo, estar Emitida/Aceite e dentro do prazo de validade
+    -- V4 a proposta tem de ser do mesmo cliente e veiculo,
+    -- estar Aceite e dentro do prazo de validade
     SELECT TOP (1) @Msg = CONCAT('Venda recusada: a proposta ', i.idProposta,
                                  ' nao e valida (outro cliente/veiculo, estado inativo ou fora do prazo de validade).')
     FROM inserted i
@@ -372,7 +403,8 @@ BEGIN
         THROW 50504, @Msg, 1;
     END
 
-    -- V5 a retoma tem de ser do mesmo cliente e estar Aceite/IncorporadaStock
+    -- V5 a retoma tem de ser do mesmo cliente
+    -- e estar Aceite ou Integrada
     SELECT TOP (1) @Msg = CONCAT('Venda recusada: a retoma ', i.idRetoma,
                                  ' nao pertence ao cliente ou nao foi aceite.')
     FROM inserted i
@@ -441,7 +473,9 @@ BEGIN
     SET NOCOUNT ON;
     DECLARE @Msg NVARCHAR(2048);
 
-    -- R1 transicoes validas (EmAvaliacao -> Aceite/Rejeitada; Aceite -> IncorporadaStock)
+    -- R1 transicoes validas
+    -- EmAvaliacao -> Aceite/Recusada
+    -- Aceite -> Integrada
     IF UPDATE(EstadoRetoma)
     BEGIN
         SELECT TOP (1) @Msg = CONCAT('Transicao invalida na retoma ', i.idRetoma, ': ',
@@ -461,9 +495,10 @@ BEGIN
         END
     END
 
-    -- R2 so pode estar Aceite/IncorporadaStock se existir uma avaliacao com Resultado = 'Aceite'
+    -- R2 so pode estar Aceite ou Integrada se existir
+    -- uma avaliacao com Resultado = 'Favoravel'
     SELECT TOP (1) @Msg = CONCAT('A retoma ', i.idRetoma, ' nao pode estar ', i.EstadoRetoma,
-                                 ' sem uma avaliacao com resultado Aceite.')
+                                 ' sem uma avaliacao com resultado Favoravel.')
     FROM inserted i
     WHERE i.EstadoRetoma IN ('Aceite', 'Integrada')
       AND NOT EXISTS (SELECT 1 FROM dbo.AvaliacaoRetoma a
@@ -475,7 +510,8 @@ BEGIN
         THROW 50602, @Msg, 1;
     END
 
-    -- R3 IncorporadaStock <=> idVeiculoStock preenchido
+    -- R3 estado Integrada exige idVeiculoStock preenchido
+    -- Nos restantes estados deve estar NULL
     SELECT TOP (1) @Msg = CONCAT('Retoma ', i.idRetoma, ' incoerente: o estado ', i.EstadoRetoma,
                                  ' nao corresponde ao preenchimento de idVeiculoStock.')
     FROM inserted i
@@ -501,6 +537,56 @@ BEGIN
     BEGIN
         IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
         THROW 50604, @Msg, 1;
+    END
+END
+GO
+
+/* ---------------------------------------
+    VALIDACAO DAS TRANSICOES DA PROPOSTA
+---------------------------------------- */
+
+CREATE OR ALTER TRIGGER dbo.trg_PropostaComercial_ValidarTransicao
+ON dbo.PropostaComercial
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- P1 uma nova proposta deve comecar em Pendente
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        WHERE i.EstadoProposta <> 'Pendente'
+          AND NOT EXISTS (
+              SELECT 1
+              FROM deleted d
+              WHERE d.idProposta = i.idProposta
+          )
+    )
+    BEGIN
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW 50701, 'Uma nova proposta deve comecar no estado Pendente.', 1;
+    END
+
+    -- P2 validar as transicoes de estado
+
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        JOIN deleted d ON d.idProposta = i.idProposta
+        WHERE i.EstadoProposta <> d.EstadoProposta
+          AND NOT EXISTS (
+              SELECT 1
+              FROM dbo.TransicaoEstado t
+              WHERE t.Entidade = 'PropostaComercial'
+                AND t.EstadoOrigem = d.EstadoProposta
+                AND t.EstadoDestino = i.EstadoProposta
+          )
+    )
+    BEGIN
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW 50702, 'Transicao de estado invalida na proposta comercial.', 1;
     END
 END
 GO
