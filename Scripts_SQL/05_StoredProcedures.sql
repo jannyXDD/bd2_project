@@ -726,3 +726,289 @@ BEGIN
     END CATCH
 END
 GO
+/* ------------------------
+    AGENDAR TEST-DRIVE
+--------------------------- */
+
+CREATE OR ALTER PROCEDURE dbo.sp_AgendarTestDrive
+    @idCliente INT,
+    @idVeiculo INT,
+    @idColaborador INT,
+    @DataInicio DATETIME,
+    @DataFim DATETIME,
+    @Observacoes VARCHAR(500) = NULL,
+    @idTestDrive INT OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @EstadoVeiculo VARCHAR(30), @idStand INT;
+
+    BEGIN TRY
+
+        IF @DataInicio IS NULL OR @DataFim IS NULL
+           OR @DataFim <= @DataInicio
+            THROW 52101, 'Periodo de test-drive invalido.', 1;
+
+        IF @DataInicio < GETDATE()
+            THROW 52102, 'Nao se pode agendar um test-drive no passado.', 1;
+
+        BEGIN TRANSACTION;
+
+        SELECT @EstadoVeiculo = EstadoComercial,
+               @idStand = idStand
+        FROM dbo.Veiculo WITH (UPDLOCK, HOLDLOCK)
+        WHERE idVeiculo = @idVeiculo;
+
+        IF @EstadoVeiculo IS NULL
+            THROW 52103, 'Veiculo inexistente.', 1;
+
+        IF @EstadoVeiculo NOT IN ('Disponivel', 'Reservado')
+            THROW 52104, 'Veiculo indisponivel para test-drive.', 1;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.Cliente
+            WHERE idCliente = @idCliente
+        )
+            THROW 52105, 'Cliente inexistente.', 1;
+
+        IF NOT EXISTS (
+            SELECT 1
+            FROM dbo.Colaborador WITH (UPDLOCK, HOLDLOCK)
+            WHERE idColaborador = @idColaborador
+              AND idStand = @idStand
+        )
+            THROW 52106, 'Colaborador inexistente ou de outro stand.', 1;
+
+        INSERT INTO dbo.TestDrive
+            (DataInicio, DataFim, EstadoTestDrive,
+             Observacoes, idCliente, idVeiculo,
+             idColaborador, idStand)
+        VALUES
+            (@DataInicio, @DataFim, 'Pendente',
+             @Observacoes, @idCliente, @idVeiculo,
+             @idColaborador, @idStand);
+
+        SET @idTestDrive = SCOPE_IDENTITY();
+
+        COMMIT TRANSACTION;
+
+    END TRY
+    BEGIN CATCH
+
+        IF XACT_STATE() <> 0
+            ROLLBACK TRANSACTION;
+
+        THROW;
+
+    END CATCH
+END
+GO
+
+/* --------------------------
+    CRIAR PROPOSTA COMERCIAL
+----------------------------- */
+
+CREATE OR ALTER PROCEDURE dbo.sp_CriarProposta
+    @idCliente INT,
+    @idVeiculo INT,
+    @idColaborador INT,
+    @DataValidade DATE,
+    @Desconto DECIMAL(12,2) = 0,
+    @idRetoma INT = NULL,
+    @CondicoesPagamento VARCHAR(500) = NULL,
+    @idProposta INT OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @Hoje DATE = CAST(GETDATE() AS DATE);
+
+    DECLARE @EstadoVeiculo VARCHAR(30),
+            @idStand INT,
+            @PrecoBase DECIMAL(12,2),
+            @ValorRetoma DECIMAL(12,2) = 0,
+            @PrecoFinal DECIMAL(12,2);
+
+    BEGIN TRY
+
+        IF @DataValidade IS NULL OR @DataValidade < @Hoje
+            THROW 52201, 'Data de validade invalida.', 1;
+
+        IF @Desconto IS NULL OR @Desconto < 0
+            THROW 52202, 'O desconto nao pode ser negativo ou NULL.', 1;
+
+        BEGIN TRANSACTION;
+
+        SELECT @EstadoVeiculo = EstadoComercial,
+               @idStand = idStand,
+               @PrecoBase = Preco
+        FROM dbo.Veiculo WITH (UPDLOCK, HOLDLOCK)
+        WHERE idVeiculo = @idVeiculo;
+
+        IF @EstadoVeiculo IS NULL
+            THROW 52203, 'Veiculo inexistente.', 1;
+
+        IF @EstadoVeiculo NOT IN ('Disponivel', 'Reservado')
+            THROW 52204, 'Veiculo indisponivel para proposta.', 1;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.Cliente
+            WHERE idCliente = @idCliente
+        )
+            THROW 52205, 'Cliente inexistente.', 1;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.Colaborador
+            WHERE idColaborador = @idColaborador
+              AND idStand = @idStand
+        )
+            THROW 52206, 'Colaborador inexistente ou de outro stand.', 1;
+
+        IF @idRetoma IS NOT NULL
+        BEGIN
+
+            IF NOT EXISTS (
+                SELECT 1
+                FROM dbo.Retoma WITH (UPDLOCK, HOLDLOCK)
+                WHERE idRetoma = @idRetoma
+                  AND idCliente = @idCliente
+                  AND EstadoRetoma IN ('Aceite', 'Integrada')
+            )
+                THROW 52207, 'A retoma nao e valida para este cliente.', 1;
+
+            IF EXISTS (
+                SELECT 1 FROM dbo.Venda
+                WHERE idRetoma = @idRetoma
+            )
+                THROW 52208, 'A retoma ja esta associada a uma venda.', 1;
+
+            SET @ValorRetoma = NULL;
+
+            SELECT TOP (1) @ValorRetoma = ValorAvaliacao
+            FROM dbo.AvaliacaoRetoma
+            WHERE idRetoma = @idRetoma
+              AND Resultado = 'Favoravel'
+            ORDER BY DataAvaliacao DESC, idAvaliacao DESC;
+
+            IF @ValorRetoma IS NULL OR @ValorRetoma <= 0
+                THROW 52209, 'Nao existe uma avaliacao favoravel valida.', 1;
+
+        END
+
+        SET @PrecoFinal = @PrecoBase - @Desconto - @ValorRetoma;
+
+        IF @PrecoFinal < 0
+            THROW 52210, 'O desconto e a retoma excedem o preco base.', 1;
+
+        INSERT INTO dbo.PropostaComercial
+            (DataProposta, DataValidade, PrecoBase,
+             Desconto, ValorRetoma, PrecoFinal,
+             CondicoesPagamento, EstadoProposta,
+             idCliente, idVeiculo, idColaborador,
+             idStand, idRetoma)
+        VALUES
+            (@Hoje, @DataValidade, @PrecoBase,
+             @Desconto, @ValorRetoma, @PrecoFinal,
+             @CondicoesPagamento, 'Pendente',
+             @idCliente, @idVeiculo, @idColaborador,
+             @idStand, @idRetoma);
+
+        SET @idProposta = SCOPE_IDENTITY();
+
+        COMMIT TRANSACTION;
+
+    END TRY
+    BEGIN CATCH
+
+        IF XACT_STATE() <> 0
+            ROLLBACK TRANSACTION;
+
+        THROW;
+
+    END CATCH
+END
+GO
+
+/* --------------------------------
+    ALTERAR ESTADO DA PROPOSTA
+----------------------------------- */
+
+CREATE OR ALTER PROCEDURE dbo.sp_AlterarEstadoProposta
+    @idProposta INT,
+    @NovoEstado VARCHAR(30)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @EstadoAtual VARCHAR(30),
+            @DataValidade DATE,
+            @idVeiculo INT,
+            @EstadoVeiculo VARCHAR(30);
+
+    BEGIN TRY
+
+        IF @NovoEstado IS NULL
+           OR @NovoEstado NOT IN ('Aceite', 'Recusada')
+            THROW 52301, 'So e possivel aceitar ou recusar uma proposta.', 1;
+
+        SELECT @idVeiculo = idVeiculo
+        FROM dbo.PropostaComercial
+        WHERE idProposta = @idProposta;
+
+        IF @idVeiculo IS NULL
+            THROW 52302, 'Proposta inexistente.', 1;
+
+        BEGIN TRANSACTION;
+
+        SELECT @EstadoVeiculo = EstadoComercial
+        FROM dbo.Veiculo WITH (UPDLOCK, HOLDLOCK)
+        WHERE idVeiculo = @idVeiculo;
+
+        SELECT @EstadoAtual = EstadoProposta,
+               @DataValidade = DataValidade
+        FROM dbo.PropostaComercial WITH (UPDLOCK)
+        WHERE idProposta = @idProposta;
+
+        IF @EstadoAtual IS NULL
+            THROW 52302, 'Proposta inexistente.', 1;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.TransicaoEstado
+            WHERE Entidade = 'PropostaComercial'
+              AND EstadoOrigem = @EstadoAtual
+              AND EstadoDestino = @NovoEstado
+        )
+            THROW 52303, 'Transicao de estado nao permitida.', 1;
+
+        IF @NovoEstado = 'Aceite'
+        BEGIN
+
+            IF @DataValidade < CAST(GETDATE() AS DATE)
+                THROW 52304, 'A proposta ultrapassou a data de validade.', 1;
+
+            IF @EstadoVeiculo NOT IN ('Disponivel', 'Reservado')
+                THROW 52305, 'O veiculo ja nao esta disponivel.', 1;
+
+        END
+
+        UPDATE dbo.PropostaComercial
+        SET EstadoProposta = @NovoEstado
+        WHERE idProposta = @idProposta;
+
+        COMMIT TRANSACTION;
+
+    END TRY
+    BEGIN CATCH
+
+        IF XACT_STATE() <> 0
+            ROLLBACK TRANSACTION;
+
+        THROW;
+
+    END CATCH
+END
+GO
