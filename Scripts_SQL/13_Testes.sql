@@ -585,178 +585,14 @@ GO
 
 /* ==========================================
    2. TESTES DE INTEGRIDADE DOS DADOS
+
+   Executar o ficheiro:
+   12_ValidacaoRestricoes.sql
+
+   Esse ficheiro contem os 18 testes de
+   PRIMARY KEY, FOREIGN KEY, UNIQUE,
+   NOT NULL e CHECK.
 ========================================== */
-
-USE GestaoStands;
-GO
-
-/* -----------------------------------------
-   2.1 TESTE DA CONSTRAINT UNIQUE - VIN
------------------------------------------ */
-
--- Objetivo: impedir o registo de dois veiculos
--- com o mesmo VIN.
--- Constraint testada: UQ_Veiculo_VIN.
--- Resultado esperado: erro 2627 - valor duplicado.
-
-BEGIN TRY
-    BEGIN TRANSACTION;
-
-    INSERT INTO dbo.Veiculo
-        (VIN, Ano, Cor, Preco, Condicao,
-         EstadoComercial, DataEntradaStock,
-         idVersao, idStand)
-
-    SELECT VIN, Ano, Cor, Preco, Condicao,
-           EstadoComercial, DataEntradaStock,
-           idVersao, idStand
-    FROM dbo.Veiculo
-    WHERE idVeiculo = 1;
-
-    ROLLBACK TRANSACTION;
-
-    PRINT 'FALHOU: a operacao nao foi rejeitada.';
-END TRY
-BEGIN CATCH
-    IF @@TRANCOUNT > 0
-        ROLLBACK TRANSACTION;
-
-    SELECT ERROR_NUMBER() AS CodigoErro,
-           ERROR_MESSAGE() AS Erro;
-END CATCH;
-GO
-
-/* -----------------------------------------
-   2.2 TESTE DA CONSTRAINT UNIQUE - NIF
------------------------------------------ */
-
--- Objetivo: impedir o registo de dois clientes
--- com o mesmo NIF.
--- Constraint testada: UQ_Cliente_NIF.
--- Resultado esperado: erro 2627 - valor duplicado.
-
-BEGIN TRY
-    BEGIN TRANSACTION;
-
-    INSERT INTO dbo.Cliente
-        (Nome, NIF, Telefone, Email, Morada)
-
-    SELECT Nome, NIF, Telefone, Email, Morada
-    FROM dbo.Cliente
-    WHERE idCliente = 1;
-
-    ROLLBACK TRANSACTION;
-
-    PRINT 'FALHOU: a operacao nao foi rejeitada.';
-END TRY
-BEGIN CATCH
-    IF @@TRANCOUNT > 0
-        ROLLBACK TRANSACTION;
-
-    SELECT ERROR_NUMBER() AS CodigoErro,
-           ERROR_MESSAGE() AS Erro;
-END CATCH;
-GO
-
-/* -----------------------------------------
-   2.3 TESTE DA FOREIGN KEY - COLABORADOR
------------------------------------------ */
-
--- Objetivo: impedir que um colaborador seja
--- associado a um stand inexistente.
--- Constraint testada: FK_Colaborador_Stand.
--- Resultado esperado: erro 547 - violacao da FK.
-
-BEGIN TRY
-    BEGIN TRANSACTION;
-
-    INSERT INTO dbo.Colaborador
-        (Nome, Funcao, idStand)
-    VALUES
-        ('Colaborador Teste FK', 'Vendedor', -1);
-
-    ROLLBACK TRANSACTION;
-
-    PRINT 'FALHOU: a operacao nao foi rejeitada.';
-END TRY
-BEGIN CATCH
-    IF @@TRANCOUNT > 0
-        ROLLBACK TRANSACTION;
-
-    SELECT ERROR_NUMBER() AS CodigoErro,
-           ERROR_MESSAGE() AS Erro;
-END CATCH;
-GO
-
-/* -----------------------------------------
-   2.4 TESTE DA RESTRICAO NOT NULL
------------------------------------------ */
-
--- Objetivo: garantir o preenchimento dos
--- atributos obrigatorios.
--- Restricao testada: NOT NULL na coluna Nome.
--- Resultado esperado: erro 515.
-
-BEGIN TRY
-    BEGIN TRANSACTION;
-
-    INSERT INTO dbo.Stand
-        (Nome, Regiao, Morada)
-    VALUES
-        (NULL, 'Alentejo', 'Morada de teste');
-
-    ROLLBACK TRANSACTION;
-
-    PRINT 'FALHOU: a operacao nao foi rejeitada.';
-END TRY
-BEGIN CATCH
-    IF @@TRANCOUNT > 0
-        ROLLBACK TRANSACTION;
-
-    SELECT ERROR_NUMBER() AS CodigoErro,
-           ERROR_MESSAGE() AS Erro;
-END CATCH;
-GO
-
-/* -----------------------------------------
-   2.5 TESTE DA CONSTRAINT UNIQUE - VENDA
------------------------------------------ */
-
--- Objetivo: impedir que o mesmo veiculo seja
--- vendido mais do que uma vez.
--- Constraint testada: UQ_Venda_Veiculo.
--- Resultado esperado: erro 2627.
--- Este teste valida a constraint e nao o trigger.
-
-BEGIN TRY
-    BEGIN TRANSACTION;
-
-    INSERT INTO dbo.Venda
-        (DataVenda, PrecoBase, Desconto,
-         ValorRetoma, PrecoFinal, idCliente,
-         idVeiculo, idColaborador, idStand,
-         idProposta, idRetoma, idReserva)
-
-    SELECT TOP 1
-           DataVenda, PrecoBase, Desconto,
-           ValorRetoma, PrecoFinal, idCliente,
-           idVeiculo, idColaborador, idStand,
-           idProposta, idRetoma, idReserva
-    FROM dbo.Venda
-    ORDER BY idVenda;
-
-    ROLLBACK TRANSACTION;
-
-    PRINT 'FALHOU: a operacao nao foi rejeitada.';
-END TRY
-BEGIN CATCH
-    IF @@TRANCOUNT > 0
-        ROLLBACK TRANSACTION;
-
-    SELECT ERROR_NUMBER() AS CodigoErro,
-           ERROR_MESSAGE() AS Erro;
-END CATCH;
-GO
 
 /* ==========================================
    3. TESTES DAS STORED PROCEDURES
@@ -1304,6 +1140,161 @@ BEGIN CATCH
 END CATCH;
 GO
 
+/* -----------------------------------------
+   3.10 AGENDAR TEST-DRIVE
+----------------------------------------- */
+
+-- Resultado esperado: test-drive criado
+-- com estado Pendente.
+
+DECLARE @idTestDrive INT;
+DECLARE @Inicio DATETIME;
+DECLARE @Fim DATETIME;
+
+SET @Inicio = DATEADD(DAY, 30, GETDATE());
+SET @Fim = DATEADD(HOUR, 1, @Inicio);
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    EXEC dbo.sp_AgendarTestDrive
+        @idCliente = 1,
+        @idVeiculo = 1,
+        @idColaborador = 1,
+        @DataInicio = @Inicio,
+        @DataFim = @Fim,
+        @Observacoes = 'Test-drive de teste',
+        @idTestDrive = @idTestDrive OUTPUT;
+
+    SELECT *
+    FROM dbo.TestDrive
+    WHERE idTestDrive = @idTestDrive;
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   3.11 CICLO DE VIDA DA PROPOSTA COMERCIAL
+----------------------------------------- */
+
+-- Resultado esperado:
+-- 1. Proposta criada como Pendente.
+-- 2. Proposta passa para Aceite.
+-- 3. Venda realizada.
+-- 4. Proposta passa para Convertida.
+
+DECLARE @idProposta INT;
+DECLARE @idVenda INT;
+DECLARE @Validade DATE;
+DECLARE @PrecoFinal DECIMAL(12,2);
+
+SET @Validade = DATEADD(DAY, 15, GETDATE());
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    EXEC dbo.sp_CriarProposta
+        @idCliente = 1,
+        @idVeiculo = 1,
+        @idColaborador = 1,
+        @DataValidade = @Validade,
+        @Desconto = 1000,
+        @CondicoesPagamento = 'Pagamento integral',
+        @idProposta = @idProposta OUTPUT;
+
+    SELECT idProposta, PrecoBase, Desconto,
+           PrecoFinal, EstadoProposta
+    FROM dbo.PropostaComercial
+    WHERE idProposta = @idProposta;
+
+    EXEC dbo.sp_AlterarEstadoProposta
+        @idProposta = @idProposta,
+        @NovoEstado = 'Aceite';
+
+    SELECT idProposta, EstadoProposta
+    FROM dbo.PropostaComercial
+    WHERE idProposta = @idProposta;
+
+    SELECT @PrecoFinal = PrecoFinal
+    FROM dbo.PropostaComercial
+    WHERE idProposta = @idProposta;
+
+    EXEC dbo.sp_RealizarVenda
+        @idVeiculo = 1,
+        @idCliente = 1,
+        @idColaborador = 1,
+        @idProposta = @idProposta,
+        @MetodoPagamento = 'Transferencia',
+        @ValorPagamento = @PrecoFinal,
+        @idVenda = @idVenda OUTPUT;
+
+    SELECT *
+    FROM dbo.Venda
+    WHERE idVenda = @idVenda;
+
+    SELECT idProposta, EstadoProposta
+    FROM dbo.PropostaComercial
+    WHERE idProposta = @idProposta;
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   3.12 RECUSAR PROPOSTA COMERCIAL
+----------------------------------------- */
+
+-- Resultado esperado: estado Recusada.
+
+DECLARE @idProposta INT;
+DECLARE @Validade DATE;
+
+SET @Validade = DATEADD(DAY, 15, GETDATE());
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    EXEC dbo.sp_CriarProposta
+        @idCliente = 1,
+        @idVeiculo = 1,
+        @idColaborador = 1,
+        @DataValidade = @Validade,
+        @idProposta = @idProposta OUTPUT;
+
+    EXEC dbo.sp_AlterarEstadoProposta
+        @idProposta = @idProposta,
+        @NovoEstado = 'Recusada';
+
+    SELECT idProposta, EstadoProposta
+    FROM dbo.PropostaComercial
+    WHERE idProposta = @idProposta;
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
 /* ==========================================
    4. TESTES DOS TRIGGERS
 ========================================== */
@@ -1643,6 +1634,357 @@ BEGIN CATCH
 END CATCH;
 GO
 
+/* -----------------------------------------
+   4.9 RESERVA DE VEICULO INDISPONIVEL
+----------------------------------------- */
+
+-- Resultado esperado: erro 50202.
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE dbo.Veiculo
+    SET EstadoComercial = 'Indisponivel'
+    WHERE idVeiculo = 1;
+
+    INSERT INTO dbo.Reserva
+        (DataInicio, DataFim, EstadoReserva,
+         idCliente, idVeiculo, idColaborador, idStand)
+    VALUES
+        (DATEADD(DAY, 30, GETDATE()),
+         DATEADD(DAY, 32, GETDATE()),
+         'Pendente', 1, 1, 1, 1);
+
+    ROLLBACK TRANSACTION;
+
+    PRINT 'FALHOU: a reserva nao foi rejeitada.';
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   4.10 TEST-DRIVE INCOMPATIVEL COM RESERVA
+----------------------------------------- */
+
+-- Resultado esperado: erro 50305.
+
+DECLARE @Inicio DATETIME;
+DECLARE @Fim DATETIME;
+
+SET @Inicio = DATEADD(DAY, 30, GETDATE());
+SET @Fim = DATEADD(DAY, 2, @Inicio);
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    INSERT INTO dbo.Reserva
+        (DataInicio, DataFim, EstadoReserva,
+         idCliente, idVeiculo, idColaborador, idStand)
+    VALUES
+        (@Inicio, @Fim, 'Confirmada', 1, 1, 1, 1);
+
+    INSERT INTO dbo.TestDrive
+        (DataInicio, DataFim, EstadoTestDrive,
+         idCliente, idVeiculo, idColaborador, idStand)
+    VALUES
+        (@Inicio, DATEADD(HOUR, 1, @Inicio),
+         'Pendente', 2, 1, 1, 1);
+
+    ROLLBACK TRANSACTION;
+
+    PRINT 'FALHOU: o test-drive nao foi rejeitado.';
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   4.11 RESERVA INCOMPATIVEL COM TEST-DRIVE
+----------------------------------------- */
+
+-- Resultado esperado: erro 50204.
+
+DECLARE @Inicio DATETIME;
+DECLARE @Fim DATETIME;
+
+SET @Inicio = DATEADD(DAY, 30, GETDATE());
+SET @Fim = DATEADD(HOUR, 1, @Inicio);
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    INSERT INTO dbo.TestDrive
+        (DataInicio, DataFim, EstadoTestDrive,
+         idCliente, idVeiculo, idColaborador, idStand)
+    VALUES
+        (@Inicio, @Fim, 'Confirmado', 1, 1, 1, 1);
+
+    INSERT INTO dbo.Reserva
+        (DataInicio, DataFim, EstadoReserva,
+         idCliente, idVeiculo, idColaborador, idStand)
+    VALUES
+        (@Inicio, DATEADD(DAY, 2, @Inicio),
+         'Pendente', 2, 1, 1, 1);
+
+    ROLLBACK TRANSACTION;
+
+    PRINT 'FALHOU: a reserva nao foi rejeitada.';
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   4.12 VENDA DE VEICULO INDISPONIVEL
+----------------------------------------- */
+
+-- Resultado esperado: erro 50501.
+
+DECLARE @Preco DECIMAL(12,2);
+
+SELECT @Preco = Preco
+FROM dbo.Veiculo
+WHERE idVeiculo = 1;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE dbo.Veiculo
+    SET EstadoComercial = 'Indisponivel'
+    WHERE idVeiculo = 1;
+
+    INSERT INTO dbo.Venda
+        (DataVenda, PrecoBase, Desconto,
+         ValorRetoma, PrecoFinal, idCliente,
+         idVeiculo, idColaborador, idStand)
+    VALUES
+        (GETDATE(), @Preco, 0,
+         0, @Preco, 1, 1, 1, 1);
+
+    ROLLBACK TRANSACTION;
+
+    PRINT 'FALHOU: a venda nao foi rejeitada.';
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   4.13 VENDA DE VEICULO RESERVADO
+----------------------------------------- */
+
+-- Resultado esperado: erro 50503.
+
+DECLARE @Preco DECIMAL(12,2);
+
+SELECT @Preco = Preco
+FROM dbo.Veiculo
+WHERE idVeiculo = 1;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    INSERT INTO dbo.Reserva
+        (DataInicio, DataFim, EstadoReserva,
+         idCliente, idVeiculo, idColaborador, idStand)
+    VALUES
+        (DATEADD(DAY, -1, GETDATE()),
+         DATEADD(DAY, 2, GETDATE()),
+         'Confirmada', 1, 1, 1, 1);
+
+    UPDATE dbo.Veiculo
+    SET EstadoComercial = 'Reservado'
+    WHERE idVeiculo = 1;
+
+    INSERT INTO dbo.Venda
+        (DataVenda, PrecoBase, Desconto,
+         ValorRetoma, PrecoFinal, idCliente,
+         idVeiculo, idColaborador, idStand)
+    VALUES
+        (GETDATE(), @Preco, 0,
+         0, @Preco, 2, 1, 1, 1);
+
+    ROLLBACK TRANSACTION;
+
+    PRINT 'FALHOU: a venda nao foi rejeitada.';
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   4.14 VENDA COM PROPOSTA INVALIDA
+----------------------------------------- */
+
+-- Resultado esperado: erro 50504.
+
+DECLARE @idProposta INT;
+DECLARE @Preco DECIMAL(12,2);
+DECLARE @Validade DATE;
+
+SET @Validade = DATEADD(DAY, 15, GETDATE());
+
+SELECT @Preco = Preco
+FROM dbo.Veiculo
+WHERE idVeiculo = 1;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    EXEC dbo.sp_CriarProposta
+        @idCliente = 1,
+        @idVeiculo = 1,
+        @idColaborador = 1,
+        @DataValidade = @Validade,
+        @idProposta = @idProposta OUTPUT;
+
+    INSERT INTO dbo.Venda
+        (DataVenda, PrecoBase, Desconto,
+         ValorRetoma, PrecoFinal, idCliente,
+         idVeiculo, idColaborador, idStand,
+         idProposta)
+    VALUES
+        (GETDATE(), @Preco, 0,
+         0, @Preco, 1, 1, 1, 1,
+         @idProposta);
+
+    ROLLBACK TRANSACTION;
+
+    PRINT 'FALHOU: a venda nao foi rejeitada.';
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   4.15 RETOMA COM ESTADO INCOERENTE
+----------------------------------------- */
+
+-- Resultado esperado: erro 50603.
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.Retoma
+    SET idVeiculoStock = 1
+    WHERE EstadoRetoma = 'Recusada';
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO: nao existem retomas recusadas.';
+    ELSE
+        PRINT 'FALHOU: a alteracao nao foi rejeitada.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   4.16 ESTADO INICIAL INVALIDO DA PROPOSTA
+----------------------------------------- */
+
+-- Resultado esperado: erro 50701.
+
+DECLARE @Preco DECIMAL(12,2);
+
+SELECT @Preco = Preco
+FROM dbo.Veiculo
+WHERE idVeiculo = 1;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    INSERT INTO dbo.PropostaComercial
+        (DataProposta, DataValidade, PrecoBase,
+         Desconto, ValorRetoma, PrecoFinal,
+         EstadoProposta, idCliente, idVeiculo,
+         idColaborador, idStand)
+    VALUES
+        (GETDATE(), DATEADD(DAY, 15, GETDATE()),
+         @Preco, 0, 0, @Preco,
+         'Aceite', 1, 1, 1, 1);
+
+    ROLLBACK TRANSACTION;
+
+    PRINT 'FALHOU: a proposta nao foi rejeitada.';
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   4.17 TRANSICAO INVALIDA DA PROPOSTA
+----------------------------------------- */
+
+-- Resultado esperado: erro 50702.
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    UPDATE TOP (1) dbo.PropostaComercial
+    SET EstadoProposta = 'Pendente'
+    WHERE EstadoProposta = 'Convertida';
+
+    IF @@ROWCOUNT = 0
+        PRINT 'SALTADO: nao existem propostas convertidas.';
+    ELSE
+        PRINT 'FALHOU: a transicao nao foi rejeitada.';
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+
+
 /* ==========================================
    5. VALIDACAO FINAL DA BASE DE DADOS
 ========================================== */
@@ -1954,4 +2296,62 @@ GO
 -- Resultado esperado: 0.
 
 SELECT @@TRANCOUNT AS TransacoesAbertas;
+GO
+
+/* -----------------------------------------
+   5.11 VALIDACAO DAS PROPOSTAS COMERCIAIS
+----------------------------------------- */
+
+-- Resultado esperado: 0 registos.
+
+SELECT p.idProposta,
+       p.EstadoProposta,
+       p.PrecoFinal
+FROM dbo.PropostaComercial p
+WHERE p.PrecoFinal <>
+      p.PrecoBase - p.Desconto - p.ValorRetoma
+
+OR p.EstadoProposta NOT IN
+   ('Pendente', 'Aceite', 'Recusada',
+    'Expirada', 'Convertida');
+GO
+
+
+-- Confirmar que todas as propostas convertidas
+-- possuem uma venda associada.
+
+-- Resultado esperado: 0 registos.
+
+SELECT p.idProposta,
+       p.EstadoProposta
+FROM dbo.PropostaComercial p
+WHERE p.EstadoProposta = 'Convertida'
+AND NOT EXISTS
+(
+    SELECT 1
+    FROM dbo.Venda v
+    WHERE v.idProposta = p.idProposta
+);
+GO
+
+
+/* -----------------------------------------
+   5.12 CONTAGEM DOS TRIGGERS E PROCEDURES
+----------------------------------------- */
+
+-- Resultado esperado: 9 triggers ativos.
+
+SELECT COUNT(*) AS TotalTriggersAtivos
+FROM sys.triggers
+WHERE is_disabled = 0
+AND parent_class = 1;
+GO
+
+-- Listar as stored procedures do projeto.
+
+SELECT name AS NomeProcedure
+FROM sys.procedures
+WHERE name LIKE 'sp[_]%'
+AND is_ms_shipped = 0
+ORDER BY name;
 GO
