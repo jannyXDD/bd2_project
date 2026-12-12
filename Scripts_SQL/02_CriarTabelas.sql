@@ -606,3 +606,59 @@ CREATE TABLE TransicaoEstado
     PRIMARY KEY (Entidade, EstadoOrigem, EstadoDestino)
 );
 GO
+
+-- Restricoes CHECK da tabela Veiculo
+
+ALTER TABLE Veiculo
+ADD CONSTRAINT CK_Veiculo_Condicao
+CHECK (Condicao IN ('Novo', 'Usado'));
+GO
+
+ALTER TABLE Veiculo
+ADD CONSTRAINT CK_Veiculo_EstadoComercial
+CHECK (EstadoComercial IN ('Disponivel', 'Reservado',
+    'Vendido', 'EmTransferencia', 'Indisponivel'));
+GO
+
+ALTER TABLE Veiculo
+ADD CONSTRAINT CK_Veiculo_Preco
+CHECK (Preco > 0);
+GO
+
+
+-- Restricoes CHECK da tabela Reserva
+
+ALTER TABLE Reserva
+ADD CONSTRAINT CK_Reserva_Datas
+CHECK (DataFim > DataInicio);
+GO
+
+ALTER TABLE Reserva
+ADD CONSTRAINT CK_Reserva_Estado
+CHECK (EstadoReserva IN ('Pendente', 'Confirmada',
+    'Cancelada', 'Expirada', 'Concluida'));
+GO
+
+
+-- Restricao CHECK da tabela PropostaComercial
+
+ALTER TABLE PropostaComercial
+ADD CONSTRAINT CK_PropostaComercial_PrecoFinal
+CHECK (PrecoFinal = PrecoBase - Desconto - ValorRetoma);
+GO
+
+
+-- Restricao CHECK da tabela Transferencia
+
+ALTER TABLE Transferencia
+ADD CONSTRAINT CK_Transferencia_Stands
+CHECK (idStandOrigem <> idStandDestino);
+GO
+
+
+-- Restricao CHECK da tabela Pagamento
+
+ALTER TABLE Pagamento
+ADD CONSTRAINT CK_Pagamento_Valor
+CHECK (Valor > 0);
+GO
