@@ -1,6 +1,11 @@
 /* --------------------
     PREPARACAO
 -------------------- */
+-- Antes de executar este ficheiro:
+-- Criar manualmente a pasta C:\Backups\GestaoStands\
+-- Garantir permissoes de escrita ao servico SQL Server.
+-- Confirmar os caminhos fisicos utilizados no RESTORE.
+-- Garantir que os jobs de backup estao desativados.
 
 USE master;
 GO
@@ -289,3 +294,28 @@ FROM msdb..backupset
 WHERE database_name = 'GestaoStands'
 ORDER BY backup_finish_date DESC;
 GO
+
+/* ==========================================
+   LIMPEZA PARA REPETIR A DEMONSTRACAO
+
+   Executar manualmente apenas quando
+   for necessario repetir a recuperacao.
+========================================== */
+
+-- USE master;
+-- GO
+
+-- IF DB_ID('GestaoStands_Rec') IS NOT NULL
+-- BEGIN
+--     ALTER DATABASE GestaoStands_Rec
+--     SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+--
+--     DROP DATABASE GestaoStands_Rec;
+-- END
+-- GO
+
+-- USE GestaoStands;
+-- GO
+
+-- DELETE FROM dbo.DemoRecuperacao;
+-- GO
