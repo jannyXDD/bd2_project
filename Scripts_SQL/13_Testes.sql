@@ -1295,6 +1295,274 @@ BEGIN CATCH
 END CATCH;
 GO
 
+/* -----------------------------------------
+   3.13 CICLO DE VIDA DO TEST-DRIVE
+----------------------------------------- */
+
+-- Resultado esperado:
+-- Pendente -> Confirmado -> Realizado.
+
+EXECUTE AS USER = 'joao.ferreira';
+
+DECLARE @idTestDrive INT;
+DECLARE @Inicio DATETIME;
+DECLARE @Fim DATETIME;
+
+SET @Inicio = DATEADD(DAY, 30, GETDATE());
+SET @Fim = DATEADD(HOUR, 1, @Inicio);
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    EXEC dbo.sp_AgendarTestDrive
+        @idCliente = 1,
+        @idVeiculo = 1,
+        @idColaborador = 1,
+        @DataInicio = @Inicio,
+        @DataFim = @Fim,
+        @idTestDrive = @idTestDrive OUTPUT;
+
+    SELECT idTestDrive, EstadoTestDrive
+    FROM dbo.TestDrive
+    WHERE idTestDrive = @idTestDrive;
+
+    EXEC dbo.sp_AlterarEstadoTestDrive
+        @idTestDrive = @idTestDrive,
+        @NovoEstado = 'Confirmado';
+
+    SELECT idTestDrive, EstadoTestDrive
+    FROM dbo.TestDrive
+    WHERE idTestDrive = @idTestDrive;
+
+    EXEC dbo.sp_AlterarEstadoTestDrive
+        @idTestDrive = @idTestDrive,
+        @NovoEstado = 'Realizado';
+
+    SELECT idTestDrive, EstadoTestDrive
+    FROM dbo.TestDrive
+    WHERE idTestDrive = @idTestDrive;
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+
+REVERT;
+GO
+
+/* -----------------------------------------
+   3.14 TRANSICAO INVALIDA DO TEST-DRIVE
+----------------------------------------- */
+
+-- Resultado esperado: erro 52403.
+-- Nao pode passar de Pendente para Realizado.
+
+DECLARE @idTestDrive INT;
+DECLARE @Inicio DATETIME;
+DECLARE @Fim DATETIME;
+
+SET @Inicio = DATEADD(DAY, 30, GETDATE());
+SET @Fim = DATEADD(HOUR, 1, @Inicio);
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    EXEC dbo.sp_AgendarTestDrive
+        @idCliente = 1,
+        @idVeiculo = 1,
+        @idColaborador = 1,
+        @DataInicio = @Inicio,
+        @DataFim = @Fim,
+        @idTestDrive = @idTestDrive OUTPUT;
+
+    EXEC dbo.sp_AlterarEstadoTestDrive
+        @idTestDrive = @idTestDrive,
+        @NovoEstado = 'Realizado';
+
+    ROLLBACK TRANSACTION;
+
+    PRINT 'FALHOU: a transicao nao foi rejeitada.';
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   3.15 CANCELAR TEST-DRIVE APOS VENDA
+----------------------------------------- */
+
+-- Resultado esperado:
+-- Veiculo Vendido.
+-- Test-drive Cancelado.
+
+DECLARE @idTestDrive INT;
+DECLARE @idVenda INT;
+DECLARE @Inicio DATETIME;
+DECLARE @Fim DATETIME;
+DECLARE @Preco DECIMAL(12,2);
+
+SET @Inicio = DATEADD(DAY, 30, GETDATE());
+SET @Fim = DATEADD(HOUR, 1, @Inicio);
+
+SELECT @Preco = Preco
+FROM dbo.Veiculo
+WHERE idVeiculo = 1;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    EXEC dbo.sp_AgendarTestDrive
+        @idCliente = 2,
+        @idVeiculo = 1,
+        @idColaborador = 1,
+        @DataInicio = @Inicio,
+        @DataFim = @Fim,
+        @idTestDrive = @idTestDrive OUTPUT;
+
+    EXEC dbo.sp_AlterarEstadoTestDrive
+        @idTestDrive = @idTestDrive,
+        @NovoEstado = 'Confirmado';
+
+    EXEC dbo.sp_RealizarVenda
+        @idVeiculo = 1,
+        @idCliente = 1,
+        @idColaborador = 1,
+        @MetodoPagamento = 'Transferencia',
+        @ValorPagamento = @Preco,
+        @idVenda = @idVenda OUTPUT;
+
+    SELECT idVeiculo, EstadoComercial
+    FROM dbo.Veiculo
+    WHERE idVeiculo = 1;
+
+    SELECT idTestDrive, EstadoTestDrive
+    FROM dbo.TestDrive
+    WHERE idTestDrive = @idTestDrive;
+
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
+/* -----------------------------------------
+   3.16 TRANSFERENCIA COM TEST-DRIVE ATIVO
+----------------------------------------- */
+
+-- Resultado esperado: erro 51506.
+
+EXECUTE AS USER = 'marta.lopes';
+
+DECLARE @idTestDrive INT;
+DECLARE @idTransferencia INT;
+DECLARE @Inicio DATETIME;
+DECLARE @Fim DATETIME;
+
+SET @Inicio = DATEADD(DAY, 30, GETDATE());
+SET @Fim = DATEADD(HOUR, 1, @Inicio);
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    EXEC dbo.sp_AgendarTestDrive
+        @idCliente = 1,
+        @idVeiculo = 1,
+        @idColaborador = 1,
+        @DataInicio = @Inicio,
+        @DataFim = @Fim,
+        @idTestDrive = @idTestDrive OUTPUT;
+
+    EXEC dbo.sp_AlterarEstadoTestDrive
+        @idTestDrive = @idTestDrive,
+        @NovoEstado = 'Confirmado';
+
+    EXEC dbo.sp_CriarTransferencia
+        @idVeiculo = 1,
+        @idStandDestino = 2,
+        @idColaborador = 1,
+        @idTransferencia = @idTransferencia OUTPUT;
+
+    ROLLBACK TRANSACTION;
+
+    PRINT 'FALHOU: a transferencia nao foi rejeitada.';
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+
+REVERT;
+GO
+
+/* -----------------------------------------
+   3.17 VENDA COM RESERVA FUTURA
+----------------------------------------- */
+
+-- Resultado esperado: erro 51807.
+
+DECLARE @idReserva INT;
+DECLARE @idVenda INT;
+DECLARE @Inicio DATETIME;
+DECLARE @Fim DATETIME;
+DECLARE @Preco DECIMAL(12,2);
+
+SET @Inicio = DATEADD(DAY, 30, GETDATE());
+SET @Fim = DATEADD(DAY, 2, @Inicio);
+
+SELECT @Preco = Preco
+FROM dbo.Veiculo
+WHERE idVeiculo = 1;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    EXEC dbo.sp_CriarReserva
+        @idCliente = 1,
+        @idVeiculo = 1,
+        @idColaborador = 1,
+        @DataInicio = @Inicio,
+        @DataFim = @Fim,
+        @idReserva = @idReserva OUTPUT;
+
+    EXEC dbo.sp_RealizarVenda
+        @idVeiculo = 1,
+        @idCliente = 2,
+        @idColaborador = 1,
+        @MetodoPagamento = 'Transferencia',
+        @ValorPagamento = @Preco,
+        @idVenda = @idVenda OUTPUT;
+
+    ROLLBACK TRANSACTION;
+
+    PRINT 'FALHOU: a venda nao foi rejeitada.';
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0
+        ROLLBACK TRANSACTION;
+
+    SELECT ERROR_NUMBER() AS CodigoErro,
+           ERROR_MESSAGE() AS Erro;
+END CATCH;
+GO
+
 /* ==========================================
    4. TESTES DOS TRIGGERS
 ========================================== */
@@ -1809,8 +2077,8 @@ BEGIN TRY
         (DataInicio, DataFim, EstadoReserva,
          idCliente, idVeiculo, idColaborador, idStand)
     VALUES
-        (DATEADD(DAY, -1, GETDATE()),
-         DATEADD(DAY, 2, GETDATE()),
+        (DATEADD(DAY, 30, GETDATE()),
+         DATEADD(DAY, 32, GETDATE()),
          'Confirmada', 1, 1, 1, 1);
 
     UPDATE dbo.Veiculo
@@ -2354,4 +2622,25 @@ FROM sys.procedures
 WHERE name LIKE 'sp[_]%'
 AND is_ms_shipped = 0
 ORDER BY name;
+GO
+
+/* -----------------------------------------
+   5.13 VALIDACAO DOS TEST-DRIVES ATIVOS
+----------------------------------------- */
+
+-- Verificar se existem test-drives ativos
+-- associados a veiculos indisponiveis.
+
+-- Resultado esperado: 0 registos.
+
+SELECT t.idTestDrive,
+       t.idVeiculo,
+       t.EstadoTestDrive,
+       v.EstadoComercial
+FROM dbo.TestDrive t
+INNER JOIN dbo.Veiculo v
+    ON t.idVeiculo = v.idVeiculo
+WHERE t.EstadoTestDrive IN ('Pendente', 'Confirmado')
+AND v.EstadoComercial IN
+    ('Vendido', 'EmTransferencia', 'Indisponivel');
 GO
