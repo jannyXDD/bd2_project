@@ -246,6 +246,9 @@ TO roleGestorStand;
 GRANT EXECUTE ON OBJECT::dbo.sp_AgendarTestDrive
 TO roleGestorStand;
 
+GRANT EXECUTE ON OBJECT::dbo.sp_AlterarEstadoTestDrive 
+TO roleGestorStand;
+
 GRANT EXECUTE ON OBJECT::dbo.sp_CriarProposta
 TO roleGestorStand;
 
@@ -268,6 +271,9 @@ GRANT EXECUTE ON OBJECT::dbo.sp_RealizarVenda
 TO roleVendedor;
 
 GRANT EXECUTE ON OBJECT::dbo.sp_AgendarTestDrive
+TO roleVendedor;
+
+GRANT EXECUTE ON OBJECT::dbo.sp_AlterarEstadoTestDrive 
 TO roleVendedor;
 
 GRANT EXECUTE ON OBJECT::dbo.sp_CriarProposta
