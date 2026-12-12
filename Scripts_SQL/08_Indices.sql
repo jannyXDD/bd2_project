@@ -1,6 +1,32 @@
 USE GestaoStands;
 GO
 
+-- Remover os indices caso ja existam
+
+IF EXISTS (
+    SELECT * FROM sys.indexes
+    WHERE OBJECT_ID = OBJECT_ID('dbo.Veiculo')
+    AND name = 'IX_Veiculo_Stock'
+)
+    DROP INDEX dbo.Veiculo.IX_Veiculo_Stock;
+GO
+
+IF EXISTS (
+    SELECT * FROM sys.indexes
+    WHERE OBJECT_ID = OBJECT_ID('dbo.Reserva')
+    AND name = 'IX_Reserva_Veiculo_Data'
+)
+    DROP INDEX dbo.Reserva.IX_Reserva_Veiculo_Data;
+GO
+
+IF EXISTS (
+    SELECT * FROM sys.indexes
+    WHERE OBJECT_ID = OBJECT_ID('dbo.Venda')
+    AND name = 'IX_Venda_Stand_Data'
+)
+    DROP INDEX dbo.Venda.IX_Venda_Stand_Data;
+GO
+
 SET STATISTICS IO ON;
 SET STATISTICS TIME ON;
 GO
@@ -24,7 +50,8 @@ GO
 -- Criacao do indice nao clusterizado composto
 
 CREATE NONCLUSTERED INDEX IX_Veiculo_Stock
-ON dbo.Veiculo (idStand, EstadoComercial, Preco);
+ON dbo.Veiculo (idStand, EstadoComercial, Preco)
+ON Indices;
 GO
 
 -- Consulta depois da criacao do indice
@@ -61,7 +88,8 @@ GO
 -- Criacao do indice nao clusterizado composto
 
 CREATE NONCLUSTERED INDEX IX_Reserva_Veiculo_Data
-ON dbo.Reserva (idVeiculo, EstadoReserva, DataInicio, DataFim);
+ON dbo.Reserva (idVeiculo, EstadoReserva, DataInicio, DataFim)
+ON Indices;
 GO
 
 -- Consulta depois da criacao do indice
@@ -97,7 +125,20 @@ GO
 -- Criacao do indice nao clusterizado composto
 
 CREATE NONCLUSTERED INDEX IX_Venda_Stand_Data
-ON dbo.Venda (idStand, DataVenda, PrecoFinal);
+ON dbo.Venda (idStand, DataVenda, PrecoFinal)
+ON Indices;
+GO
+
+-- Consulta depois da criacao do indice
+
+SELECT idVenda,
+       idStand,
+       DataVenda,
+       PrecoFinal
+FROM dbo.Venda
+WHERE idStand = 1
+AND DataVenda >= '2025-01-01'
+AND DataVenda < '2030-01-01';
 GO
 
 SET STATISTICS IO OFF;
