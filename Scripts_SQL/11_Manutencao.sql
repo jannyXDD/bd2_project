@@ -19,57 +19,51 @@ GO
 
 /* -------------------------
     sp_ManutencaoIndices
-   ------------------------- */
+------------------------- */
+
 CREATE OR ALTER PROCEDURE dbo.sp_ManutencaoIndices
-    @MinPaginas        INT   = 8,
-    @LimiarReorganizar FLOAT = 5,
-    @LimiarReconstruir FLOAT = 30
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @Obj NVARCHAR(400), @Idx NVARCHAR(200), @Frag FLOAT, @Acao VARCHAR(12), @Cmd NVARCHAR(MAX);
-    DECLARE @Feitos INT = 0;
+    BEGIN TRY
 
-    DECLARE cur CURSOR LOCAL FAST_FORWARD FOR
-        SELECT QUOTENAME(OBJECT_SCHEMA_NAME(ps.object_id)) + N'.' + QUOTENAME(OBJECT_NAME(ps.object_id)),
-               QUOTENAME(i.name),
-               ps.avg_fragmentation_in_percent
-        FROM sys.dm_db_index_physical_stats(DB_ID(), NULL, NULL, NULL, 'LIMITED') ps
-        JOIN sys.indexes i ON i.object_id = ps.object_id AND i.index_id = ps.index_id
-        WHERE ps.index_id > 0
-          AND i.name IS NOT NULL
-          AND i.is_disabled = 0
-          AND ps.page_count >= @MinPaginas
-          AND ps.avg_fragmentation_in_percent >= @LimiarReorganizar;
+        -- Manutencao dos indices
 
-    OPEN cur;
-    FETCH NEXT FROM cur INTO @Obj, @Idx, @Frag;
-    WHILE @@FETCH_STATUS = 0
-    BEGIN
-        SET @Acao = CASE WHEN @Frag >= @LimiarReconstruir THEN 'REBUILD' ELSE 'REORGANIZE' END;
-        SET @Cmd  = CONCAT(N'ALTER INDEX ', @Idx, N' ON ', @Obj, N' ', @Acao);
+        ALTER INDEX IX_Veiculo_Stock
+        ON dbo.Veiculo REBUILD;
 
-        BEGIN TRY
-            EXEC sys.sp_executesql @Cmd;
-            SET @Feitos += 1;
-            INSERT dbo.LogManutencao (Tarefa, Detalhe, Sucesso)
-            VALUES ('Indices', CONCAT(@Acao, ' ', @Obj, '.', @Idx, ' (fragmentacao ', CAST(@Frag AS DECIMAL(5,1)), '%)'), 1);
-        END TRY
-        BEGIN CATCH
-            INSERT dbo.LogManutencao (Tarefa, Detalhe, Sucesso)
-            VALUES ('Indices', LEFT(CONCAT('ERRO em ', @Obj, '.', @Idx, ': ', ERROR_MESSAGE()), 500), 0);
-        END CATCH;
+        ALTER INDEX IX_Reserva_Veiculo_Data
+        ON dbo.Reserva REBUILD;
 
-        FETCH NEXT FROM cur INTO @Obj, @Idx, @Frag;
-    END
-    CLOSE cur;
-    DEALLOCATE cur;
+        ALTER INDEX IX_Venda_Stand_Data
+        ON dbo.Venda REBUILD;
 
-    EXEC sys.sp_updatestats;
+        INSERT INTO dbo.LogManutencao
+            (Tarefa, Detalhe, Sucesso)
+        VALUES
+            ('Indices', 'Reconstrucao dos tres indices concluida.', 1);
 
-    INSERT dbo.LogManutencao (Tarefa, Detalhe, Sucesso)
-    VALUES ('Estatisticas', CONCAT('Indices tratados: ', @Feitos, '; estatisticas atualizadas.'), 1);
+        -- Atualizacao das estatisticas
+
+        EXEC sp_updatestats;
+
+        INSERT INTO dbo.LogManutencao
+            (Tarefa, Detalhe, Sucesso)
+        VALUES
+            ('Estatisticas', 'Estatisticas atualizadas.', 1);
+
+    END TRY
+    BEGIN CATCH
+
+        INSERT INTO dbo.LogManutencao
+            (Tarefa, Detalhe, Sucesso)
+        VALUES
+            ('Manutencao', LEFT(ERROR_MESSAGE(), 500), 0);
+
+        THROW;
+
+    END CATCH
 END
 GO
 
@@ -85,7 +79,7 @@ BEGIN
     BEGIN TRY
         DBCC CHECKDB (GestaoStands) WITH NO_INFOMSGS;
         INSERT dbo.LogManutencao (Tarefa, Detalhe, Sucesso)
-        VALUES ('CHECKDB', 'Verificacao concluida sem erros.', 1);
+        VALUES ('CHECKDB', 'Comando CHECKDB executado.', 1);
     END TRY
     BEGIN CATCH
         INSERT dbo.LogManutencao (Tarefa, Detalhe, Sucesso)
@@ -118,7 +112,7 @@ BEGIN
         EXEC msdb.dbo.sp_delete_job @job_name = @Nome;
 
     EXEC msdb.dbo.sp_add_job
-         @job_name = @Nome, @enabled = 1, @description = @Descricao;
+         @job_name = @Nome, @enabled = 0, @description = @Descricao;
 
     EXEC msdb.dbo.sp_add_jobstep
          @job_name = @Nome, @step_name = N'Executar', @subsystem = N'TSQL',
@@ -140,13 +134,15 @@ EXEC #CriarJob N'GS_Verificar_Integridade',
      N'DBCC CHECKDB semanal, antes do backup completo.',
      N'EXEC dbo.sp_VerificarIntegridade;', 8, 1, 1, 0, 10000;
 
+EXEC #CriarJob N'GS_Manutencao_Indices',
+     N'Reconstruir indices e atualizar estatisticas.',
+     N'EXEC dbo.sp_ManutencaoIndices;',
+     8, 1, 1, 0, 20000;
+
 EXEC #CriarJob N'GS_Backup_Full',
      N'Backup completo semanal.',
-     N'EXEC dbo.sp_FazerBackup @Tipo = ''FULL'';', 8, 1, 1, 0, 20000;
-
-EXEC #CriarJob N'GS_Manutencao_Indices',
-     N'Reorganizar/reconstruir indices e atualizar estatisticas.',
-     N'EXEC dbo.sp_ManutencaoIndices;', 8, 1, 1, 0, 30000;
+     N'EXEC dbo.sp_FazerBackup @Tipo = ''FULL'';',
+     8, 1, 1, 0, 30000;
 
 EXEC #CriarJob N'GS_Backup_Diferencial',
      N'Backup diferencial diario (segunda a sabado).',
@@ -185,4 +181,8 @@ WHERE j.name LIKE 'GS[_]%'
 ORDER BY j.name;
 GO
 
+-- Consultar o historico de manutencao
+SELECT *
+FROM dbo.LogManutencao
+ORDER BY DataHora DESC;
 GO
