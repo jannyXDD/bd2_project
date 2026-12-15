@@ -1,5 +1,9 @@
 USE GestaoStands;
 GO
+-- Executar apenas numa base de dados de testes.
+-- Adaptar a instrucao USE e os identificadores.
+-- Os cenarios devem ser executados por blocos
+-- em duas sessoes distintas do SSMS.
 
 -- Um veiculo Disponivel, dois clientes e um colaborador
 SELECT TOP (1) idVeiculo, VIN, EstadoComercial FROM dbo.Veiculo WHERE EstadoComercial = 'Disponivel' ORDER BY idVeiculo;

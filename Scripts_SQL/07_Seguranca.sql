@@ -1,5 +1,7 @@
 USE master;
 GO
+-- Substituir os marcadores das passwords
+-- antes de executar o script.
 
 -- Criacao dos logins
 
@@ -179,7 +181,7 @@ GRANT SELECT ON dbo.PontoCarregamento TO roleTecnico;
 GRANT SELECT ON dbo.HistoricoVeiculo TO roleTecnico;
 GO
 
---Admin
+-- Administrativo
 GRANT SELECT ON dbo.Stand TO roleAdministrativo;
 GRANT SELECT ON dbo.Cliente TO roleAdministrativo;
 GRANT SELECT ON dbo.Colaborador TO roleAdministrativo;

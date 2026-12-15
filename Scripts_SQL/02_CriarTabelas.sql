@@ -596,6 +596,7 @@ CREATE TABLE AuditoriaVenda
 ON Dados;
 GO
 
+-- Criacao da tabela TransicaoEstado
 CREATE TABLE TransicaoEstado
 (
     Entidade VARCHAR(50) NOT NULL,

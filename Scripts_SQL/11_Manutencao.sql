@@ -94,6 +94,10 @@ GO
     JOBS DO SQL SERVER AGENT
    ----------------------------- */
 
+-- Os jobs sao criados inicialmente desativados.
+-- Testar manualmente antes de os ativar.
+-- O servico SQL Server Agent deve estar em execucao.
+
 -- Procedure temporaria (existe so nesta sessao) que cria um job com um passo e um calendario
 CREATE PROCEDURE #CriarJob
     @Nome            SYSNAME,

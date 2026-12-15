@@ -91,7 +91,8 @@ BEGIN
     SET NOCOUNT ON;
     DECLARE @Msg NVARCHAR(2048);
 
-    -- R1 transicoes validas (Pendente -> Confirmada -> Concluida/Cancelada/Expirada)
+    -- R1 Validar as transicoes de estado da reserva
+    -- de acordo com a tabela TransicaoEstado.
     IF UPDATE(EstadoReserva)
     BEGIN
         SELECT TOP (1) @Msg = CONCAT('Transicao invalida na reserva ', i.idReserva, ': ',

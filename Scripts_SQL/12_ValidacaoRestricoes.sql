@@ -585,16 +585,3 @@ BEGIN CATCH
            ERROR_MESSAGE() AS Erro;
 END CATCH;
 GO
-
-/* ============================================================================
-   NOTAS PARA O RELATORIO (seccao 6 - Regras de integridade)
-   - Cada tipo de restricao protege uma coisa diferente:
-       PK/UNIQUE  identidade e duplicados (NIF, VIN, uma venda por veiculo)
-       FK         nao existem registos "orfaos" (reserva de um veiculo inexistente)
-       CHECK      dominios e coerencia na mesma linha (estados, precos, datas)
-       NOT NULL   dados obrigatorios
-     O que depende de varias linhas ou tabelas (reservas sobrepostas, venda de
-     veiculo reservado) nao cabe numa restricao declarativa e esta nos triggers.
-   - Mostrar o resultado do passo 2 (zero restricoes nao fidedignas) e do passo 3
-     (CHECKCONSTRAINTS sem linhas) como prova de que os dados sao consistentes.
-   ============================================================================ */

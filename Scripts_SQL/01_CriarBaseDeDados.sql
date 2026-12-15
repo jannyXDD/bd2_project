@@ -1,8 +1,9 @@
 USE master;
 GO
-
+-- Criacao da base de dados GestaoStands
 CREATE DATABASE GestaoStands
 
+-- Ficheiro principal da base de dados
 ON PRIMARY
 (
     NAME = GestaoStands_Primary,
@@ -11,6 +12,7 @@ ON PRIMARY
     FILEGROWTH = 10MB
 ),
 
+-- Filegroup destinado aos dados
 FILEGROUP Dados
 (
     NAME = GestaoStands_Dados,
@@ -19,6 +21,7 @@ FILEGROUP Dados
     FILEGROWTH = 15MB
 ),
 
+-- Filegroup destinado aos indices
 FILEGROUP Indices
 (
     NAME = GestaoStands_Indices,
@@ -27,6 +30,7 @@ FILEGROUP Indices
     FILEGROWTH = 10MB
 )
 
+-- Ficheiro de log de transacoes
 LOG ON
 (
     NAME = GestaoStands_Log,
@@ -36,6 +40,7 @@ LOG ON
 );
 GO
 
+-- Definir Dados como filegroup predefinido
 ALTER DATABASE GestaoStands
 MODIFY FILEGROUP Dados DEFAULT;
 GO
